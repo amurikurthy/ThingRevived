@@ -1,0 +1,261 @@
+import "./fonts/Inter-Regular.otf";
+import "./fonts/Inter-Medium.otf";
+import "./fonts/Inter-SemiBold.otf";
+import "./fonts/Inter-Bold.otf";
+
+export struct Card { uri: string, title: string, sub: string, art: image, has-art: bool, round: bool }
+export struct Shelf { title: string, cards: [Card] }
+export struct Row { cards: [Card] }
+export struct Track { uri: string, title: string, artist: string, time: string, art: image, has-art: bool, current: bool }
+export struct Device { id: string, name: string, kind: string, active: bool }
+export struct Setting { key: string, title: string, note: string, value: string, kind: string, on: bool }
+export struct Day { name: string, icon: string, high: string, low: string }
+
+export enum Page { setup, home, search, library, detail, settings }
+export enum Sheet { none, queue, devices, saver }
+export enum SetupStep { bluetooth, confirm, connecting, link, linking }
+
+export global Theme {
+  out property <color> bg: #0a0c0b;
+  out property <color> raised: #171b19;
+  out property <color> raised2: #232927;
+  out property <color> text: #f4f6f5;
+  out property <color> dim: #9aa5a0;
+  out property <color> faint: #5f6a65;
+  out property <color> accent: #ffb454;
+  out property <duration> quick: 140ms;
+  out property <duration> move: 260ms;
+}
+
+export global Icons {
+  pure public function device(kind: string) -> image {
+    kind == "Smartphone" ? @image-url("icons/phone.svg") :
+    kind == "Computer" ? @image-url("icons/computer.svg") :
+    kind == "Speaker" ? @image-url("icons/speaker.svg") : @image-url("icons/device.svg")
+  }
+  pure public function weather(kind: string) -> image {
+    kind == "sun" ? @image-url("icons/sun.svg") :
+    kind == "moon" ? @image-url("icons/moon.svg") :
+    kind == "rain" ? @image-url("icons/rain.svg") :
+    kind == "snow" ? @image-url("icons/snow.svg") : @image-url("icons/cloud.svg")
+  }
+}
+
+// All state shared with Rust. The UI never waits on Rust: callbacks only post to worker threads.
+export global App {
+  in-out property <Page> page: Page.home;
+  in-out property <Sheet> sheet: Sheet.none;
+  in-out property <bool> player-open;
+  in-out property <bool> lyrics-open;
+  in-out property <bool> knob-mode;      // show the focus ring only while the knob is in use
+
+  // now playing
+  in-out property <bool> has-track;
+  in-out property <string> title;
+  in-out property <string> artist;
+  in-out property <string> album;
+  in-out property <image> cover;         // 320 px, corners baked in
+  in-out property <image> cover-small;   // 56 px
+  in-out property <image> cover-mid;     // 150 px
+  in-out property <bool> has-cover;
+  in-out property <color> tint: #26302c;
+  in-out property <bool> playing;
+  in-out property <bool> shuffle;
+  in-out property <string> repeat: "off";
+  in-out property <bool> liked;
+  in-out property <float> progress;      // 0..1
+  in-out property <string> elapsed;
+  in-out property <string> remaining;
+  in-out property <string> device-name;
+  in-out property <string> device-kind;
+  in-out property <int> volume;
+  in-out property <bool> volume-shown;
+  in-out property <bool> volume-supported: true;
+
+  // browse
+  in-out property <[Shelf]> shelves;
+  in-out property <int> home-shelf;
+  in-out property <int> home-card;
+  in-out property <int> tab;
+  in-out property <[Row]> grid;
+  in-out property <int> grid-count;
+  in-out property <int> grid-sel;
+  in-out property <bool> grid-loading;
+  in-out property <string> grid-empty;
+
+  in-out property <Card> detail;
+  in-out property <image> detail-art;
+  in-out property <color> detail-tint: #26302c;
+  in-out property <string> detail-kind;
+  in-out property <[Track]> tracks;
+  in-out property <int> track-count;
+  in-out property <int> track-sel;
+  in-out property <bool> tracks-loading;
+  in-out property <string> tracks-note;
+  in-out property <bool> detail-saved;
+
+  in-out property <string> query;
+  in-out property <[Card]> results;
+  in-out property <int> result-count;
+  in-out property <bool> searching;
+
+  in-out property <[Track]> queue;
+  in-out property <int> queue-count;
+  in-out property <int> queue-sel;
+  in-out property <[Device]> devices;
+  in-out property <int> device-sel;
+
+  // lyrics
+  in-out property <[string]> lines;
+  in-out property <int> line-count;
+  in-out property <int> line: -1;
+  in-out property <bool> lyrics-synced;
+  in-out property <string> lyrics-note;
+  in-out property <bool> sync-mode;
+  in-out property <string> sync-label;   // this song
+  in-out property <string> sync-total;
+
+  in-out property <[Setting]> settings;
+  in-out property <int> setting-sel;
+  in-out property <string> entry-title;  // non-empty: the keyboard edits a setting instead of searching
+
+  // status
+  in-out property <string> clock;
+  in-out property <string> date;
+  in-out property <string> temp;
+  in-out property <string> sky;
+  in-out property <string> place;
+  in-out property <[Day]> days;
+  in-out property <bool> online;
+  in-out property <bool> linked: true;     // Spotify is linked: like, seek, queue and devices are there
+  in-out property <bool> modes: true;      // shuffle and repeat can be changed
+  in-out property <bool> tracks-art;
+  in-out property <int> result-sel: -1;
+  in-out property <string> toast;
+  in-out property <bool> toast-shown;
+  in-out property <SetupStep> step;
+  in-out property <string> setup-name: "ThingRevived";
+  in-out property <string> pin;
+  in-out property <string> pin-device;
+  in-out property <image> qr;
+  in-out property <string> setup-url;
+  in-out property <string> setup-note;
+
+  in-out property <bool> perf-on;
+  in-out property <string> perf-a;
+  in-out property <string> perf-b;
+  in-out property <bool> perf-software;
+  in-out property <float> perf-spin;     // drives the frame test
+
+  callback go(Page);
+  callback open-card(string);
+  callback play-pause();
+  callback next();
+  callback prev();
+  callback toggle-shuffle();
+  callback cycle-repeat();
+  callback toggle-like();
+  callback seek(float);
+  callback open-lyrics();
+  callback open-sheet(Sheet);
+  callback back();
+  callback play-context(bool);
+  callback play-track(int);
+  callback play-queue(int);
+  callback save-detail();
+  callback pick-tab(int);
+  callback near-end();
+  callback tracks-near-end();
+  callback pick-device(string);
+  callback pick-setting(int, int);
+  callback key(string);
+  callback nudge(int);
+  callback save-sync(bool);
+  callback seek-line(int);
+  callback confirm-pin(bool);
+  callback show-bluetooth();
+  callback skip-link();
+}
+
+export component Icon inherits Image {
+  in property <color> tone: Theme.text;
+  in property <length> size: 28px;
+  width: size; height: size;
+  colorize: tone;
+  image-fit: contain;
+}
+
+export component IconButton inherits Rectangle {
+  in property <image> icon;
+  in property <color> tone: Theme.text;
+  in property <length> size: 28px;
+  in property <color> fill: transparent;
+  in property <bool> dot;
+  callback clicked;
+  width: 64px; height: 64px;
+  Rectangle {
+    border-radius: self.height / 2;
+    background: t.pressed ? #ffffff22 : root.fill;
+    animate background { duration: Theme.quick; }
+  }
+  Icon {
+    icon-src: root.icon; tone: root.tone; size: t.pressed ? root.size * 0.88 : root.size;
+    animate size { duration: 90ms; easing: ease-out; }
+    in property <image> icon-src; source: self.icon-src;
+    x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+  }
+  if dot: Rectangle { width: 5px; height: 5px; border-radius: 2.5px; background: root.tone; y: parent.height - 11px; }
+  t := TouchArea { clicked => { App.knob-mode = false; root.clicked(); } }
+}
+
+export component Pill inherits Rectangle {
+  in property <string> text;
+  in property <image> icon;
+  in property <bool> has-icon;
+  in property <bool> primary;
+  in property <bool> focused;
+  callback clicked;
+  height: 52px;
+  min-width: l.min-width;
+  Rectangle {
+    border-radius: self.height / 2;
+    background: root.primary ? (t.pressed ? #d5dad8 : Theme.text) : (t.pressed ? #ffffff33 : #ffffff1c);
+    border-width: root.focused ? 3px : 0px; border-color: Theme.accent;
+    animate background { duration: Theme.quick; }
+  }
+  l := HorizontalLayout {
+    padding-left: 22px; padding-right: 24px; spacing: 10px; alignment: center;
+    if root.has-icon: VerticalLayout { alignment: center; Icon { source: root.icon; size: 20px; tone: root.primary ? Theme.bg : Theme.text; } }
+    Text { text: root.text; vertical-alignment: center; font-size: 18px; font-weight: 600; color: root.primary ? Theme.bg : Theme.text; }
+  }
+  t := TouchArea { clicked => { App.knob-mode = false; root.clicked(); } }
+}
+
+export component Art inherits Rectangle {
+  in property <image> art;
+  in property <bool> has-art;
+  in property <bool> round;
+  in property <image> glyph: @image-url("icons/note.svg");
+  // the placeholder is only drawn while there is no picture, so art costs one draw and no overdraw
+  if !root.has-art: Rectangle {
+    background: Theme.raised2; border-radius: root.round ? self.width / 2 : 8px;
+    Icon { source: root.glyph; size: parent.width * 0.36; tone: Theme.faint; }
+  }
+  if root.has-art: Image { width: 100%; height: 100%; source: root.art; }
+}
+
+// Follows a selected item with an eased scroll that never fights a finger.
+export component Follow inherits Rectangle {
+  in-out property <length> pos;          // two-way bound to a Flickable viewport
+  property <length> eased: 0px;
+  property <bool> jump: true;
+  property <bool> on;
+  animate eased { duration: root.jump ? 0ms : 220ms; easing: ease-out; }
+  changed eased => { if (root.on) { root.pos = root.eased; } }
+  public function to(target: length) {
+    if (!root.on) { root.jump = true; root.eased = root.pos; }
+    root.jump = false; root.on = true; root.eased = target;
+  }
+  public function release() { root.on = false; }
+  width: 0px; height: 0px;
+}

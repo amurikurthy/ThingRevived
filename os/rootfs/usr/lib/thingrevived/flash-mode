@@ -1,0 +1,3 @@
+#!/bin/sh
+# Restarts into the boot loader's USB mode, ready for Terbium.
+systemctl reboot --reboot-argument=fastboot

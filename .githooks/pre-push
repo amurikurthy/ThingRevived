@@ -1,0 +1,3 @@
+#!/bin/sh
+T=$(git rev-parse --show-toplevel)/tools/check_ids.py
+python3 "$T" && python3 "$T" --history

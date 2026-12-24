@@ -1,0 +1,35 @@
+[Unit]
+Description=ThingRevived
+DefaultDependencies=no
+After=var.mount systemd-udevd.service systemd-udev-trigger.service systemd-tmpfiles-setup-dev.service thingrevived-speed.service
+Requires=var.mount
+Wants=mnt-config.mount
+After=mnt-config.mount
+Before=shutdown.target
+Conflicts=shutdown.target
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/bin/thingrevived
+RuntimeDirectory=thingrevived
+RuntimeDirectoryPreserve=yes
+StateDirectory=thingrevived
+StateDirectoryMode=0700
+UMask=0077
+Environment=SLINT_BACKEND=linuxkms-femtovg SLINT_KMS_ROTATION=90
+Environment=THINGREVIVED_CONFIG=/mnt/config/config.txt
+Environment=MESA_SHADER_CACHE_DIR=/var/lib/thingrevived/shaders MESA_SHADER_CACHE_MAX_SIZE=16M
+Environment=MALLOC_ARENA_MAX=2 XKB_CONFIG_ROOT=/usr/share/X11/xkb
+Nice=-5
+Restart=always
+RestartSec=1
+OOMScoreAdjust=-500
+# it needs the screen, the buttons, Bluetooth sockets and port 80, and nothing else of the system
+NoNewPrivileges=no
+ProtectHome=yes
+ProtectKernelModules=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK AF_BLUETOOTH
+
+[Install]
+WantedBy=sysinit.target

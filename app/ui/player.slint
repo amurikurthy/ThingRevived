@@ -1,0 +1,188 @@
+import { App, Theme, Icon, IconButton, Pill, Art, Follow, Icons, Sheet, Page } from "common.slint";
+import { TrackRow } from "browse.slint";
+
+component SeekBar inherits Rectangle {
+  height: 44px;
+  property <bool> dragging: t.pressed;
+  property <float> shown: root.dragging ? clamp(t.mouse-x / root.width, 0, 1) : App.progress;
+  Rectangle { y: 14px; height: root.dragging ? 8px : 5px; border-radius: self.height / 2; background: #ffffff2e; animate height { duration: Theme.quick; }
+    Rectangle { x: 0px; width: parent.width * root.shown; border-radius: parent.border-radius; background: Theme.text; }
+  }
+  if root.dragging: Rectangle { x: root.width * root.shown - 9px; y: 9px; width: 18px; height: 18px; border-radius: 9px; background: Theme.text; }
+  t := TouchArea {
+    enabled: App.linked;
+    pointer-event(e) => { if (e.kind == PointerEventKind.up) { App.seek(clamp(self.mouse-x / root.width, 0, 1)); } }
+  }
+}
+
+component LyricsView inherits Rectangle {
+  Rectangle { background: App.tint.darker(0.55); }
+  f := Flickable {
+    y: 76px; height: root.height - 76px; content-height: col.preferred-height;
+    flicked => { follow.release(); hold.running = true; }
+    col := VerticalLayout {
+      width: f.width; padding-left: 40px; padding-right: 40px; padding-top: 60px; padding-bottom: 260px; spacing: 18px;
+      for text[i] in App.lines: line := Text {
+        text: text == "" ? "♪" : text; wrap: word-wrap; font-size: 29px; font-weight: 700;
+        property <bool> now: i == App.line;
+        color: !App.lyrics-synced ? #ffffffd8 : self.now ? #ffffff : (i < App.line ? #ffffff66 : #ffffff80);
+        animate color { duration: 200ms; }
+        changed now => { if (self.now && !hold.running) { follow.to(min(0px, -self.y + 130px)); } }
+        TouchArea { enabled: App.lyrics-synced; clicked => { App.seek-line(i); } }
+      }
+    }
+  }
+  hold := Timer { interval: 4s; running: false; triggered => { self.running = false; } }
+  follow := Follow { pos <=> f.content-y; }
+  property <int> count: App.line-count;
+  changed count => { follow.to(0px); }
+  if App.line-count == 0: Text { x: 40px; y: 200px; width: root.width - 80px; wrap: word-wrap; text: App.lyrics-note; font-size: 22px; font-weight: 600; color: #ffffffb0; }
+
+  Rectangle {
+    height: 76px; y: 0px; background: App.tint.darker(0.55);
+    Art { x: 16px; y: 12px; width: 52px; height: 52px; art: App.cover-small; has-art: App.has-cover; }
+    Text { x: 82px; y: 15px; width: 380px; text: App.title; font-size: 18px; font-weight: 700; color: Theme.text; overflow: elide; }
+    Text { x: 82px; y: 40px; width: 380px; text: App.artist; font-size: 15px; color: #ffffffa0; overflow: elide; }
+    HorizontalLayout {
+      x: parent.width - 330px; width: 318px; height: 76px; alignment: end; spacing: 6px;
+      if App.lyrics-synced: VerticalLayout { alignment: center; Pill { height: 48px; has-icon: true; icon: @image-url("icons/timer.svg"); text: App.sync-mode ? "Done" : "Sync"; clicked => { App.sync-mode = !App.sync-mode; } } }
+      IconButton { height: 76px; icon: App.playing ? @image-url("icons/pause.svg") : @image-url("icons/play.svg"); clicked => { App.play-pause(); } }
+      IconButton { height: 76px; icon: @image-url("icons/down.svg"); clicked => { App.lyrics-open = false; } }
+    }
+  }
+  // sync adjuster: knob or buttons, 100 ms a step
+  Rectangle {
+    x: 24px; width: root.width - 48px; height: 88px; y: App.sync-mode ? root.height - 104px : root.height + 8px;
+    animate y { duration: Theme.move; easing: ease-out; }
+    border-radius: 20px; background: Theme.raised;
+    IconButton { x: 12px; y: 12px; fill: #ffffff14; icon: @image-url("icons/minus.svg"); clicked => { App.nudge(-1); } }
+    Text { x: 88px; y: 16px; width: 200px; text: App.sync-label; font-size: 24px; font-weight: 700; color: Theme.text; }
+    Text { x: 88px; y: 50px; width: 220px; text: App.sync-total; font-size: 14px; color: Theme.dim; overflow: elide; }
+    IconButton { x: 312px; y: 12px; fill: #ffffff14; icon: @image-url("icons/plus.svg"); clicked => { App.nudge(1); } }
+    Pill { x: parent.width - 352px; y: 18px; width: 158px; text: "This song"; primary: true; clicked => { App.save-sync(false); } }
+    Pill { x: parent.width - 182px; y: 18px; width: 158px; text: "All songs"; clicked => { App.save-sync(true); } }
+  }
+}
+
+export component PlayerView inherits Rectangle {
+  Rectangle { background: @linear-gradient(180deg, App.tint 0%, App.tint.darker(0.7) 100%); }
+  Rectangle {
+    visible: !App.lyrics-open;
+    Art { x: 32px; y: 34px; width: 320px; height: 320px; art: App.cover; has-art: App.has-cover; }
+    property <length> cx: 384px;
+    property <length> cw: root.width - 384px - 32px;
+    IconButton { x: root.width - 72px; y: 8px; icon: @image-url("icons/down.svg"); clicked => { App.back(); } }
+    Text { x: parent.cx; y: 30px; width: parent.cw - 56px; text: App.album; font-size: 15px; font-weight: 600; color: #ffffff9a; overflow: elide; }
+    Text { x: parent.cx; y: 62px; width: parent.cw; height: 78px; text: App.has-track ? App.title : "Nothing playing"; font-size: 31px; font-weight: 700; color: Theme.text; wrap: word-wrap; overflow: elide; vertical-alignment: bottom; }
+    Text { x: parent.cx; y: 148px; width: parent.cw; text: App.has-track ? App.artist : "Pick something from Home"; font-size: 20px; color: #ffffffb8; overflow: elide; }
+    SeekBar { x: parent.cx; y: 188px; width: parent.cw; }
+    Text { x: parent.cx; y: 218px; text: App.elapsed; font-size: 14px; color: #ffffff9a; }
+    Text { x: parent.cx; width: parent.cw; y: 218px; text: App.remaining; font-size: 14px; color: #ffffff9a; horizontal-alignment: right; }
+    HorizontalLayout {
+      x: parent.cx - 10px; y: 256px; width: parent.cw + 20px; height: 92px; alignment: space-between;
+      IconButton { height: 92px; icon: @image-url("icons/shuffle.svg"); tone: App.shuffle ? Theme.accent : (App.modes ? Theme.text : #ffffff40); dot: App.shuffle; clicked => { App.toggle-shuffle(); } }
+      IconButton { height: 92px; size: 34px; icon: @image-url("icons/prev.svg"); clicked => { App.prev(); } }
+      Rectangle {
+        width: 92px;
+        Rectangle { width: pt.pressed ? 82px : 88px; height: self.width; border-radius: self.width / 2; background: Theme.text; animate width { duration: 90ms; easing: ease-out; } }
+        Icon { size: 38px; tone: Theme.bg; source: App.playing ? @image-url("icons/pause.svg") : @image-url("icons/play.svg"); }
+        pt := TouchArea { clicked => { App.play-pause(); } }
+      }
+      IconButton { height: 92px; size: 34px; icon: @image-url("icons/next.svg"); clicked => { App.next(); } }
+      IconButton { height: 92px; icon: App.repeat == "track" ? @image-url("icons/repeat-one.svg") : @image-url("icons/repeat.svg"); tone: App.repeat != "off" ? Theme.accent : (App.modes ? Theme.text : #ffffff40); dot: App.repeat != "off"; clicked => { App.cycle-repeat(); } }
+    }
+    HorizontalLayout {
+      x: 24px; y: 390px; width: root.width - 48px; height: 64px; spacing: 8px;
+      if App.linked: IconButton { icon: App.liked ? @image-url("icons/heart-on.svg") : @image-url("icons/heart.svg"); tone: App.liked ? Theme.accent : Theme.text; clicked => { App.toggle-like(); } }
+      IconButton { icon: @image-url("icons/lyrics.svg"); clicked => { App.open-lyrics(); } }
+      if App.linked: IconButton { icon: @image-url("icons/queue.svg"); clicked => { App.open-sheet(Sheet.queue); } }
+      Rectangle { horizontal-stretch: 1; }
+      Rectangle {
+        width: min(330px, dl.preferred-width);
+        dl := HorizontalLayout {
+          padding-left: 14px; padding-right: 18px; spacing: 10px;
+          VerticalLayout { alignment: center; Icon { size: 24px; tone: Theme.accent; source: Icons.device(App.device-kind); } }
+          Text { text: App.device-name == "" ? "Choose a device" : App.device-name; font-size: 17px; font-weight: 600; color: Theme.accent; vertical-alignment: center; overflow: elide; }
+        }
+        TouchArea { clicked => { App.open-sheet(Sheet.devices); } }
+      }
+      IconButton { icon: @image-url("icons/settings.svg"); clicked => { App.go(Page.settings); } }
+    }
+  }
+  LyricsView {
+    y: App.lyrics-open ? 0px : root.height;
+    visible: self.y < root.height;
+    animate y { duration: Theme.move; easing: ease-out; }
+  }
+}
+
+export component MiniPlayer inherits Rectangle {
+  height: 76px;
+  Rectangle { background: Theme.raised; }
+  Rectangle { y: 0px; height: 3px; background: #ffffff14; Rectangle { x: 0px; width: parent.width * App.progress; background: Theme.text; } }
+  mt := TouchArea { clicked => { App.player-open = true; } }
+  Art { x: 14px; y: 12px; width: 56px; height: 56px; art: App.cover-small; has-art: App.has-cover; }
+  Text { x: 84px; y: 17px; width: root.width - 290px; text: App.has-track ? App.title : "Nothing playing"; font-size: 18px; font-weight: 600; color: Theme.text; overflow: elide; }
+  Text { x: 84px; y: 42px; width: root.width - 290px; text: App.has-track ? App.artist : App.device-name; font-size: 15px; color: Theme.dim; overflow: elide; }
+  HorizontalLayout {
+    x: root.width - 200px; y: 6px; width: 192px; height: 64px; alignment: end;
+    if App.linked: IconButton { icon: App.liked ? @image-url("icons/heart-on.svg") : @image-url("icons/heart.svg"); tone: App.liked ? Theme.accent : Theme.text; clicked => { App.toggle-like(); } }
+    IconButton { size: 32px; icon: App.playing ? @image-url("icons/pause.svg") : @image-url("icons/play.svg"); clicked => { App.play-pause(); } }
+    IconButton { icon: @image-url("icons/next.svg"); clicked => { App.next(); } }
+  }
+}
+
+export component Sheets inherits Rectangle {
+  property <bool> open: App.sheet == Sheet.queue || App.sheet == Sheet.devices;
+  visible: panel.x < root.width;
+  Rectangle { background: #000000; opacity: root.open ? 0.55 : 0; animate opacity { duration: Theme.move; } }
+  TouchArea { clicked => { App.back(); } }
+  panel := Rectangle {
+    width: 500px; x: root.open ? root.width - self.width : root.width; background: Theme.raised;
+    animate x { duration: Theme.move; easing: ease-out; }
+    TouchArea { }
+    Text { x: 24px; y: 22px; text: App.sheet == Sheet.queue ? "Up next" : "Play on"; font-size: 24px; font-weight: 700; color: Theme.text; }
+    IconButton { x: parent.width - 72px; y: 6px; icon: @image-url("icons/close.svg"); clicked => { App.back(); } }
+    if App.sheet == Sheet.queue: Flickable {
+      y: 74px; height: parent.height - 74px; content-height: App.queue-count * 64px + 20px;
+      for t[i] in App.queue: TrackRow { x: 0px; y: i * 64px; width: panel.width; track: t; index: i; show-art: true; focused: App.knob-mode && App.queue-sel == i; clicked => { App.play-queue(i); } }
+      if App.queue-count == 0: Text { x: 24px; y: 20px; text: "Nothing queued"; font-size: 18px; color: Theme.dim; }
+    }
+    if App.sheet == Sheet.devices: Flickable {
+      y: 74px; height: parent.height - 74px; content-height: App.devices.length * 72px + 80px;
+      for d[i] in App.devices: Rectangle {
+        x: 12px; y: i * 72px; width: panel.width - 24px; height: 68px; border-radius: 12px; background: dt.pressed ? #ffffff1a : transparent;
+        border-width: App.knob-mode && App.device-sel == i ? 3px : 0px; border-color: Theme.accent;
+        Icon { x: 16px; source: Icons.device(d.kind); tone: d.active ? Theme.accent : Theme.text; }
+        Text { x: 62px; width: parent.width - 120px; text: d.name; font-size: 19px; font-weight: 600; color: d.active ? Theme.accent : Theme.text; vertical-alignment: center; overflow: elide; }
+        if d.active: Icon { x: parent.width - 44px; source: @image-url("icons/check.svg"); tone: Theme.accent; size: 24px; }
+        dt := TouchArea { clicked => { App.pick-device(d.id); } }
+      }
+      if App.devices.length == 0: Text { x: 24px; y: 16px; width: panel.width - 48px; wrap: word-wrap; text: "No devices found. Open Spotify on your phone or speaker, then try again."; font-size: 18px; color: Theme.dim; }
+    }
+  }
+}
+
+export component Saver inherits Rectangle {
+  Rectangle { background: #000000; }
+  TouchArea { clicked => { App.back(); } }
+  Text { x: 48px; y: App.has-track ? 70px : 110px; text: App.clock; font-size: 132px; font-weight: 700; color: Theme.text; }
+  Text { x: 54px; y: App.has-track ? 230px : 270px; text: App.date; font-size: 24px; color: Theme.dim; }
+  if App.temp != "": Rectangle {
+    x: root.width - 300px; y: 78px; width: 260px; height: 260px;
+    HorizontalLayout { x: 0px; y: 0px; width: 260px; height: 72px; spacing: 14px; alignment: end; VerticalLayout { alignment: center; Icon { size: 48px; tone: Theme.accent; source: Icons.weather(App.sky); } } Text { text: App.temp; font-size: 52px; font-weight: 700; color: Theme.text; vertical-alignment: center; } }
+    Text { y: 76px; width: 100%; text: App.place; font-size: 17px; color: Theme.dim; horizontal-alignment: right; overflow: elide; }
+    for d[i] in App.days: Rectangle {
+      y: 118px + i * 38px; height: 36px; x: 60px; width: 200px;
+      Text { x: 0px; text: d.name; font-size: 17px; color: Theme.dim; vertical-alignment: center; }
+      Icon { x: 62px; size: 22px; tone: Theme.dim; source: Icons.weather(d.icon); }
+      Text { x: 96px; width: 104px; text: d.high + "  " + d.low; font-size: 17px; color: Theme.text; horizontal-alignment: right; vertical-alignment: center; }
+    }
+  }
+  if App.has-track: Rectangle {
+    x: 48px; y: root.height - 108px; height: 64px; width: root.width - 96px;
+    Art { x: 0px; y: 4px; width: 56px; height: 56px; art: App.cover-small; has-art: App.has-cover; }
+    Text { x: 72px; y: 10px; width: parent.width - 80px; text: App.title; font-size: 19px; font-weight: 600; color: Theme.text; overflow: elide; }
+    Text { x: 72px; y: 36px; width: parent.width - 80px; text: App.artist; font-size: 16px; color: Theme.dim; overflow: elide; }
+  }
+}

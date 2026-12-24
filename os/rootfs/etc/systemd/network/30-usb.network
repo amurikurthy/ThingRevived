@@ -1,0 +1,15 @@
+[Match]
+Name=usb*
+
+[Network]
+Address=10.42.1.2/29
+DHCPServer=yes
+ConfigureWithoutCarrier=yes
+LinkLocalAddressing=no
+
+[DHCPServer]
+PoolOffset=3
+PoolSize=4
+EmitDNS=no
+EmitNTP=no
+EmitRouter=no

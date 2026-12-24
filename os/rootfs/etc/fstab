@@ -1,0 +1,5 @@
+/dev/root         /               ext4   ro,noatime                          0 0
+PARTLABEL=data    /var            ext4   rw,noatime                          0 0
+PARTLABEL=env     /mnt/uboot-env  vfat   rw,noatime,sync,nofail,umask=0077   0 0
+PARTLABEL=config  /mnt/config     vfat   ro,nofail,umask=0077                0 0
+tmpfs             /tmp            tmpfs  nosuid,nodev,size=64M               0 0

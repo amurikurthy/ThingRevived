@@ -1,0 +1,8 @@
+# Started only from Settings, and only on the USB cable.
+ListenAddress 10.42.1.2
+HostKey /var/lib/thingrevived/ssh/ssh_host_ed25519_key
+PermitRootLogin yes
+PasswordAuthentication yes
+UsePAM no
+X11Forwarding no
+Subsystem sftp internal-sftp

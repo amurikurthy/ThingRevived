@@ -1,0 +1,13 @@
+[Unit]
+Description=Processor speed and compressed memory
+DefaultDependencies=no
+Before=shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/thingrevived/speed
+
+[Install]
+WantedBy=sysinit.target

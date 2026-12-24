@@ -1,0 +1,96 @@
+#!/bin/sh
+# Powers and starts the BCM20703A2 on ttyAML1, then keeps it attached.
+# Adapted from superbird-bluetooth in yocto-superbird (MIT), whose comments and timings come from
+# measuring real hardware. Changed here: gpioset syntax for libgpiod 1.6.
+set -u
+CHIP=0
+REG_ON=82      # GPIOX_17
+DEV_WAKE=72    # GPIOX_7
+TTY=/dev/ttyAML1
+BAUD=3000000
+PID=""
+log() { echo "$*"; }
+now() { cut -d. -f1 /proc/uptime; }
+line() { grep -E "^ gpio-$1 " /sys/kernel/debug/gpio 2>/dev/null; }
+drop() { for p in gpioset btattach hciconfig; do pkill -9 -x "$p" 2>/dev/null; done; PID=""; }
+released() {
+    i=0
+    while [ $i -lt 20 ]; do [ -z "$(line $REG_ON)" ] && [ -z "$(line $DEV_WAKE)" ] && return 0; sleep 0.1; i=$((i + 1)); done
+    return 1
+}
+hold() {
+    i=0
+    while [ $i -lt 30 ]; do gpioset --mode=signal --background $CHIP "$1=$2" 2>/dev/null && return 0; sleep 0.1; i=$((i + 1)); done
+    return 1
+}
+pulse() {
+    drop; released
+    hold $DEV_WAKE 0 && hold $REG_ON 0 || { log "power line busy"; return 1; }
+    sleep 0.1
+    drop; released || { log "power line stuck"; return 1; }
+    hold $DEV_WAKE 0 && hold $REG_ON 1 || { log "power line busy"; return 1; }
+    sleep 0.3
+    line $REG_ON | grep -q hi || { log "chip did not power up"; return 1; }
+}
+alive() { [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; }
+up() {
+    i=0
+    while [ $i -lt 30 ] && [ ! -e /sys/class/bluetooth/hci0 ]; do sleep 0.1; i=$((i + 1)); done
+    [ -e /sys/class/bluetooth/hci0 ] || { log "no radio appeared"; return 1; }
+    seen=$(dmesg | wc -l)
+    hciconfig hci0 up >/dev/null 2>&1 &
+    end=$(($(now) + 14))
+    while [ "$(now)" -lt $end ]; do
+        hciconfig hci0 2>/dev/null | grep -qw UP && return 0
+        alive || { log "attach ended early"; return 1; }
+        dmesg | sed -n "$((seen + 1)),\$p" | grep -qiE 'Reset failed|0x0c03 tx timeout' && { log "chip silent"; return 1; }
+        sleep 0.3
+    done
+    log "radio did not start"; return 1
+}
+address() {
+    c=$(ls /sys/bus/nvmem/devices/efuse0/cells/bt-mac@* 2>/dev/null | head -n 1)
+    [ -r "${c:-/nonexistent}" ] || return 0
+    le=$(hexdump -e '6/1 "%02X "' "$c" | awk '{ for (i = NF; i > 0; i--) printf "%s ", $i }')
+    # shellcheck disable=SC2086
+    hcitool -i hci0 cmd 0x3F 0x001 $le >/dev/null 2>&1 && hciconfig hci0 reset >/dev/null 2>&1
+    return 0
+}
+faster() {
+    hcitool -i hci0 cmd 0x3F 0x018 0x00 0x00 0xc0 0xc6 0x2d 0x00 >/dev/null 2>&1 || return 1   # 3000000, little endian
+    sleep 0.1
+    stty -F $TTY $BAUD cs8 -parenb -cstopb crtscts || return 1
+    hciconfig hci0 down >/dev/null 2>&1; sleep 0.3
+    i=0
+    while [ $i -lt 6 ]; do
+        hciconfig hci0 up >/dev/null 2>&1 && hciconfig hci0 | grep -qw UP && hcitool -i hci0 cmd 0x04 0x0001 >/dev/null 2>&1 && return 0
+        alive || return 1
+        sleep 0.3; i=$((i + 1))
+    done
+    log "no answer at $BAUD"; return 1
+}
+# sniff mode adds up to a second to the first packet after a quiet moment
+policy() { hciconfig hci0 lp rswitch >/dev/null 2>&1; }
+attempt() {
+    pulse || return 1
+    btattach -P bcm -S 115200 -B $TTY & PID=$!
+    up || return 1
+    address
+    faster || return 1
+    policy
+}
+start() {
+    end=$(($(now) + 40)); n=0
+    while [ "$(now)" -lt $end ]; do n=$((n + 1)); attempt && { log "radio ready, try $n"; return 0; }; done
+    return 1
+}
+[ -c $TTY ] || { log "no $TTY"; exit 0; }
+start || { drop; exit 1; }
+hciconfig hci0 down >/dev/null 2>&1
+( i=0; while [ $i -lt 120 ]; do hciconfig hci0 2>/dev/null | grep -qw UP && { policy; exit 0; }; sleep 0.5; i=$((i + 1)); done ) &
+systemd-notify --ready
+while :; do
+    alive && wait "$PID"
+    log "radio detached, starting it again"
+    start || sleep 2
+done

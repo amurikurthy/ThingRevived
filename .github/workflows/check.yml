@@ -1,0 +1,21 @@
+name: check
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  ids:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: python3 tools/check_ids.py && python3 tools/check_ids.py --history
+  app:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libfontconfig1-dev python3-pil
+      - run: cd app && cargo test --locked && cargo build --locked --features shots
+      - run: tests/app.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: screens, path: out/shots }

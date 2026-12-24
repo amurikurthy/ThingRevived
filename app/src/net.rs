@@ -1,0 +1,97 @@
+//! HTTPS with sane limits, and the local address of the tether.
+use std::io::Read;
+use std::net::Ipv4Addr;
+use std::sync::OnceLock;
+use std::time::Duration;
+use ureq::Agent;
+
+pub const USER_AGENT: &str = concat!("ThingRevived/", env!("CARGO_PKG_VERSION"));
+
+pub fn agent() -> &'static Agent {
+    static A: OnceLock<Agent> = OnceLock::new();
+    A.get_or_init(|| {
+        Agent::config_builder()
+            .timeout_connect(Some(Duration::from_secs(6)))
+            .timeout_global(Some(Duration::from_secs(20)))
+            .max_idle_connections_per_host(3)
+            .max_idle_age(Duration::from_secs(50))
+            .http_status_as_error(false)
+            .user_agent(USER_AGENT)
+            .build()
+            .into()
+    })
+}
+
+/// Lets the image test point one service at a stand-in. Unset on a real device.
+pub fn base(var: &str, default: &str) -> String { std::env::var(var).unwrap_or_else(|_| default.into()) }
+
+pub fn get_bytes(url: &str, limit: usize) -> Result<Vec<u8>, String> {
+    let r = agent().get(url).call().map_err(|e| e.to_string())?;
+    if r.status() != 200 { return Err(format!("status {}", r.status().as_u16())); }
+    let mut v = Vec::new();
+    r.into_body().into_reader().take(limit as u64 + 1).read_to_end(&mut v).map_err(|e| e.to_string())?;
+    if v.len() > limit { return Err("too large".into()); }
+    Ok(v)
+}
+
+pub fn get_json(url: &str) -> Result<serde_json::Value, String> {
+    serde_json::from_slice(&get_bytes(url, 4 << 20)?).map_err(|e| e.to_string())
+}
+
+pub fn encode(s: &str) -> String {
+    s.bytes().map(|b| match b {
+        b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+        _ => format!("%{b:02X}"),
+    }).collect()
+}
+
+pub fn decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let (mut out, mut i) = (Vec::with_capacity(b.len()), 0);
+    while i < b.len() {
+        match b[i] {
+            b'%' if i + 2 < b.len() + 0 && s.is_char_boundary(i + 3) => match u8::from_str_radix(&s[i + 1..i + 3], 16) { Ok(v) => { out.push(v); i += 2; } Err(_) => out.push(b'%') },
+            b'+' => out.push(b' '),
+            c => out.push(c),
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into()
+}
+
+pub fn addresses() -> Vec<(String, Ipv4Addr)> {
+    let mut v = Vec::new();
+    unsafe {
+        let mut p: *mut libc::ifaddrs = std::ptr::null_mut();
+        if libc::getifaddrs(&mut p) != 0 { return v; }
+        let mut a = p;
+        while !a.is_null() {
+            let i = &*a;
+            if !i.ifa_addr.is_null() && (*i.ifa_addr).sa_family as i32 == libc::AF_INET {
+                let s = &*(i.ifa_addr as *const libc::sockaddr_in);
+                v.push((std::ffi::CStr::from_ptr(i.ifa_name).to_string_lossy().into(), Ipv4Addr::from(u32::from_be(s.sin_addr.s_addr))));
+            }
+            a = i.ifa_next;
+        }
+        libc::freeifaddrs(p);
+    }
+    v
+}
+
+/// The address our phone gave us. `THINGREVIVED_IFACE` names another interface in tests.
+pub fn tether_ip() -> Option<Ipv4Addr> {
+    let want = base("THINGREVIVED_IFACE", "bnep");
+    addresses().into_iter().find(|(n, a)| n.starts_with(&want) && !a.is_link_local()).map(|x| x.1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn url_coding() {
+        let s = "Sigur Rós & co/50%";
+        assert_eq!(decode(&encode(s)), s);
+        assert_eq!(decode("a+b%2"), "a b%2");
+        assert_eq!(decode("%zz"), "%zz");
+    }
+}

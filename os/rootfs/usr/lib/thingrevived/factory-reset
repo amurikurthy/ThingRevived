@@ -1,0 +1,6 @@
+#!/bin/sh
+# Leaves a note for the next start, which erases the settings partition before using it.
+set -e
+fw_setenv factory_reset 1
+sync
+systemctl reboot

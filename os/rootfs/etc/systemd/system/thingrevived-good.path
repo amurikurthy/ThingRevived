@@ -1,0 +1,8 @@
+[Unit]
+Description=Wait for the first picture
+
+[Path]
+PathExists=/run/thingrevived/ready
+
+[Install]
+WantedBy=multi-user.target

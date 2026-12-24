@@ -1,0 +1,38 @@
+#!/bin/sh
+# Makes and checks the partition that holds settings. Runs before anything is mounted on /var.
+# Adapted from superbird-provision, -fsck and -factory-reset in yocto-superbird (MIT).
+set -u
+ROOT=$(readlink -f /dev/disk/by-partlabel/root_a) || exit 1
+DISK=/dev/$(lsblk -no PKNAME "$ROOT" | head -n 1)
+DATA=/dev/disk/by-partlabel/data
+
+if [ ! -b "$DATA" ]; then
+    echo "making the data partition on $DISK"
+    # the image is smaller than the storage, so its backup table has to move to the real end first
+    sgdisk -e -n 0:0:0 -c 0:data -t 0:8300 "$DISK" || exit 1
+    n=$(sgdisk -p "$DISK" | awk '$NF == "data" { print $1 }')
+    partx -a -n "$n" "$DISK" 2>/dev/null
+    udevadm settle --timeout=10
+    [ -b "$DATA" ] || exit 1
+    # a partition left by an older system can start at the same place
+    wipefs -aq "$DATA"
+fi
+
+# "Erase and start over" leaves a note in the boot settings; it is acted on once
+mkdir -p /run/tr-env
+if mount -t vfat PARTLABEL=env /run/tr-env; then
+    printf '/run/tr-env/uboot.env 0x0000 0x10000\n' > /run/tr-env.config
+    if [ "$(fw_printenv -c /run/tr-env.config -n factory_reset 2>/dev/null)" = 1 ]; then
+        fw_setenv -c /run/tr-env.config factory_reset && wipefs -aq "$DATA" && echo "erased"
+    fi
+    umount /run/tr-env
+fi
+
+if [ "$(blkid -o value -s TYPE "$DATA")" = ext4 ]; then
+    e2fsck -p "$DATA"; r=$?
+    [ $r -le 2 ] && exit 0
+    e2fsck -f -y "$DATA"; r=$?
+    [ $r -le 2 ] && exit 0
+    echo "settings could not be repaired, starting clean" >&2
+fi
+mkfs.ext4 -q -F -L data -m 0 -E lazy_itable_init=1,lazy_journal_init=1 "$DATA"

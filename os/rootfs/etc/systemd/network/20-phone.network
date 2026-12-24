@@ -1,0 +1,16 @@
+[Match]
+Name=bnep*
+
+[Network]
+DHCP=ipv4
+IPv6AcceptRA=yes
+LinkLocalAddressing=ipv6
+
+[DHCPv4]
+ClientIdentifier=mac
+SendHostname=no
+UseHostname=no
+UseTimezone=no
+
+[Link]
+RequiredForOnline=no

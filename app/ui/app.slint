@@ -1,0 +1,120 @@
+import { App, Theme, Icon, IconButton, Pill, Page, Sheet, SetupStep, Card, Shelf, Row, Track, Device, Setting, Day } from "common.slint";
+import { HomeView, LibraryView, DetailView, SearchView, SettingsView } from "browse.slint";
+import { PlayerView, MiniPlayer, Sheets, Saver } from "player.slint";
+export { App, Page, Sheet, SetupStep, Card, Shelf, Row, Track, Device, Setting, Day }
+
+component RailButton inherits Rectangle {
+  in property <image> icon; in property <bool> on; callback clicked;
+  height: 80px;
+  Icon { source: root.icon; size: 30px; tone: root.on ? Theme.text : Theme.faint; animate tone { duration: Theme.quick; } }
+  Rectangle { x: 0px; width: 4px; height: root.on ? 34px : 0px; border-radius: 2px; background: Theme.accent; animate height { duration: Theme.move; easing: ease-out; } }
+  TouchArea { clicked => { App.knob-mode = false; root.clicked(); } }
+}
+
+component Slide inherits Rectangle {
+  // pages glide in 28 px and stay built, so going back is instant and keeps its scroll place
+  in property <bool> on;
+  property <float> t: root.on ? 1 : 0;
+  animate t { duration: root.on ? Theme.move : 0ms; easing: ease-out; }
+  visible: root.on;
+  opacity: 0.25 + 0.75 * root.t;
+  inner := Rectangle { x: (1 - root.t) * 28px; width: root.width; height: root.height; @children }
+}
+
+component Setup inherits Rectangle {
+  Rectangle { background: Theme.bg; }
+  Text { x: 40px; y: 30px; text: "ThingRevived"; font-size: 18px; font-weight: 700; color: Theme.accent; }
+  if App.step == SetupStep.bluetooth: Rectangle {
+    Text { x: 40px; y: 76px; width: 700px; text: "Connect your phone"; font-size: 40px; font-weight: 700; color: Theme.text; }
+    for line[i] in ["On your phone, turn on Bluetooth tethering", "Open Bluetooth settings and pair with " + App.setup-name, "Check that both screens show the same code"]: Rectangle {
+      x: 40px; y: 156px + i * 60px; width: 720px; height: 48px;
+      Rectangle { x: 0px; width: 38px; height: 38px; border-radius: 19px; background: Theme.raised2; Text { text: i + 1; font-size: 18px; font-weight: 700; color: Theme.text; } }
+      Text { x: 56px; text: line; font-size: 22px; color: Theme.text; vertical-alignment: center; }
+    }
+    Text { x: 40px; y: 356px; width: 720px; wrap: word-wrap; text: "Android: Settings, Hotspot and tethering, Bluetooth tethering.\niPhone: Settings, Personal Hotspot, Allow Others to Join."; font-size: 17px; color: Theme.dim; }
+    Text { x: 40px; y: 424px; width: 720px; text: App.setup-note; font-size: 17px; color: Theme.accent; overflow: elide; }
+  }
+  if App.step == SetupStep.confirm: Rectangle {
+    Text { x: 40px; y: 76px; width: 720px; text: "Pair with " + App.pin-device + "?"; font-size: 34px; font-weight: 700; color: Theme.text; overflow: elide; }
+    Text { x: 40px; y: 146px; text: "Your phone should show this code"; font-size: 20px; color: Theme.dim; }
+    Text { x: 40px; y: 186px; text: App.pin; font-size: 84px; font-weight: 700; color: Theme.text; letter-spacing: 6px; }
+    HorizontalLayout { x: 40px; y: 340px; height: 60px; spacing: 14px; Pill { height: 60px; width: 200px; primary: true; text: "Codes match"; clicked => { App.confirm-pin(true); } } Pill { height: 60px; width: 160px; text: "Cancel"; clicked => { App.confirm-pin(false); } } }
+  }
+  if App.step == SetupStep.connecting: Rectangle {
+    Text { x: 40px; y: 160px; width: 720px; text: "Connecting"; font-size: 40px; font-weight: 700; color: Theme.text; }
+    Text { x: 40px; y: 222px; width: 700px; wrap: word-wrap; text: App.setup-note; font-size: 20px; color: Theme.dim; }
+    Pill { x: 40px; y: 340px; width: 260px; text: "Pair another phone"; clicked => { App.show-bluetooth(); } }
+  }
+  if App.step == SetupStep.link || App.step == SetupStep.linking: Rectangle {
+    Rectangle { x: 424px; y: 52px; width: 344px; height: 344px; border-radius: 20px; background: #ffffff; Image { x: 40px; y: 40px; width: 264px; height: 264px; source: App.qr; image-rendering: pixelated; } }
+    Text { x: 40px; y: 76px; width: 380px; wrap: word-wrap; text: App.step == SetupStep.linking ? "Finishing" : "Link Spotify"; font-size: 40px; font-weight: 700; color: Theme.text; }
+    Text { x: 40px; y: 140px; width: 370px; wrap: word-wrap; text: "Scan this with your phone, then tap Agree in Spotify."; font-size: 22px; color: Theme.text; }
+    Text { x: 40px; y: 250px; width: 370px; wrap: word-wrap; text: App.setup-note; font-size: 17px; color: Theme.dim; }
+    Text { x: 424px; y: 410px; width: 344px; text: App.setup-url; font-size: 16px; color: Theme.dim; horizontal-alignment: center; }
+    Pill { x: 40px; y: 372px; width: 230px; text: "Just use Bluetooth"; clicked => { App.skip-link(); } }
+  }
+}
+
+export component MainWindow inherits Window {
+  title: "ThingRevived";
+  width: 800px; height: 480px;
+  background: Theme.bg;
+  default-font-family: "Inter";
+  no-frame: true;
+
+  property <bool> covered: App.player-open && player.y == 0px;
+  if App.page != Page.setup: Rectangle {
+    // fully hidden while the player covers it, so the GPU draws one layer, not two
+    visible: !root.covered && App.sheet != Sheet.saver;
+    Rectangle {
+      x: 0px; width: 72px; background: #0e1110;
+      VerticalLayout {
+        y: 8px; height: 320px;
+        RailButton { icon: @image-url("icons/home.svg"); on: App.page == Page.home; clicked => { App.go(Page.home); } }
+        RailButton { icon: @image-url("icons/search.svg"); on: App.page == Page.search; clicked => { App.go(Page.search); } }
+        RailButton { icon: @image-url("icons/library.svg"); on: App.page == Page.library || App.page == Page.detail; clicked => { App.go(Page.library); } }
+        RailButton { icon: @image-url("icons/settings.svg"); on: App.page == Page.settings; clicked => { App.go(Page.settings); } }
+      }
+      Text { y: parent.height - 48px; visible: App.page != Page.home; text: App.clock; font-size: 16px; font-weight: 600; color: Theme.dim; }
+    }
+    Rectangle {
+      x: 72px; width: 728px; y: 0px; height: 404px; clip: true;
+      Slide { on: App.page == Page.home; HomeView { width: 100%; height: 100%; } }
+      Slide { on: App.page == Page.library; LibraryView { width: 100%; height: 100%; } }
+      Slide { on: App.page == Page.detail; DetailView { width: 100%; height: 100%; } }
+      Slide { on: App.page == Page.search; SearchView { width: 100%; height: 100%; } }
+      Slide { on: App.page == Page.settings; SettingsView { width: 100%; height: 100%; } }
+    }
+    MiniPlayer { x: 72px; y: 404px; width: 728px; }
+  }
+  player := PlayerView {
+    width: root.width; height: root.height; x: 0px;
+    y: App.player-open ? 0px : root.height;
+    visible: self.y < root.height && App.sheet != Sheet.saver;
+    animate y { duration: 280ms; easing: cubic-bezier(0.2, 0.9, 0.3, 1); }
+  }
+  Sheets { width: 100%; height: 100%; }
+  if App.page == Page.setup: Setup { }
+
+  // volume
+  Rectangle {
+    x: (root.width - self.width) / 2; y: App.volume-shown ? 20px : -72px; width: 360px; height: 60px; border-radius: 30px; background: Theme.raised2;
+    visible: self.y > -70px;
+    animate y { duration: 200ms; easing: ease-out; }
+    Icon { x: 20px; source: @image-url("icons/volume.svg"); size: 24px; }
+    Rectangle { x: 60px; width: 230px; height: 8px; border-radius: 4px; background: #ffffff26; Rectangle { x: 0px; width: parent.width * App.volume / 100; border-radius: 4px; background: Theme.text; animate width { duration: 90ms; } } }
+    Text { x: 300px; width: 44px; text: App.volume; font-size: 18px; font-weight: 700; color: Theme.text; horizontal-alignment: right; vertical-alignment: center; }
+  }
+  Rectangle {
+    x: (root.width - self.width) / 2; y: App.toast-shown ? 16px : -60px; width: min(640px, tt.preferred-width + 48px); height: 50px; border-radius: 25px; background: Theme.text;
+    visible: self.y > -58px;
+    animate y { duration: 220ms; easing: ease-out; }
+    tt := Text { x: 24px; width: parent.width - 48px; text: App.toast; font-size: 17px; font-weight: 600; color: Theme.bg; vertical-alignment: center; horizontal-alignment: center; overflow: elide; }
+  }
+  if App.sheet == Sheet.saver: Saver { }
+  if App.perf-on: Rectangle {
+    x: 80px; y: 4px; width: 640px; height: 42px; border-radius: 8px; background: #000000d0;
+    Text { x: 10px; y: 4px; text: App.perf-a; font-size: 13px; font-weight: 600; color: App.perf-software ? #ff7b6b : #9bf0b8; }
+    Text { x: 10px; y: 22px; width: 620px; text: App.perf-b; font-size: 13px; color: #d0d6d3; overflow: elide; }
+  }
+}

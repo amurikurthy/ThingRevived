@@ -1,0 +1,17 @@
+[Unit]
+Description=Settings partition
+DefaultDependencies=no
+After=systemd-udevd.service systemd-udev-trigger.service dev-disk-by\x2dpartlabel-root_a.device
+Wants=dev-disk-by\x2dpartlabel-root_a.device
+Before=local-fs-pre.target var.mount shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/thingrevived/storage
+StandardError=journal+console
+
+[Install]
+WantedBy=local-fs-pre.target
+RequiredBy=var.mount

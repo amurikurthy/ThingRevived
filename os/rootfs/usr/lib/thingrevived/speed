@@ -1,0 +1,13 @@
+#!/bin/sh
+# Full clock while running: the panel is always on, and a slow ramp-up is what makes a touch feel late.
+# 1.5 GHz is the ceiling yocto-superbird settled on for USB power; do not raise it without a good supply.
+for p in /sys/devices/system/cpu/cpufreq/policy*; do
+    [ -w "$p/scaling_max_freq" ] || continue
+    echo 1512000 > "$p/scaling_max_freq"
+    echo performance > "$p/scaling_governor"
+done
+if [ -e /sys/block/zram0 ] && ! grep -q zram0 /proc/swaps; then
+    echo lz4 > /sys/block/zram0/comp_algorithm
+    echo 192M > /sys/block/zram0/disksize && mkswap -q /dev/zram0 >/dev/null && swapon -p 100 /dev/zram0
+fi
+exit 0

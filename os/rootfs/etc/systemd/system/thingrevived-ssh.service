@@ -1,0 +1,7 @@
+[Unit]
+Description=SSH over the USB cable
+
+[Service]
+ExecStart=/usr/sbin/sshd -D -e
+Restart=on-failure
+RestartSec=1
