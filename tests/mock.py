@@ -160,4 +160,10 @@ class H(BaseHTTPRequestHandler):
         self.send({"error": {"status": 404}}, 404)
 
 
-ThreadingHTTPServer(("0.0.0.0", PORT), H).serve_forever()
+class Server(ThreadingHTTPServer):
+    def handle_error(self, request, client):
+        # The app hanging up, as it does when a test ends, is not a fault. Anything else still is.
+        if not isinstance(sys.exc_info()[1], (ConnectionResetError, BrokenPipeError)): super().handle_error(request, client)
+
+
+Server(("0.0.0.0", PORT), H).serve_forever()
