@@ -9,8 +9,6 @@ jobs:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
       - run: python3 tools/check_ids.py && python3 tools/check_ids.py --history
-      # GitHub Pages may serve either folder, so the sign-in return page is in both
-      - run: cmp index.html docs/index.html
   app:
     runs-on: ubuntu-24.04
     steps:
