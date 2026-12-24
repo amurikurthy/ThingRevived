@@ -1,0 +1,11 @@
+/build/
+/out/
+target/
+*.zip
+*.hcd
+stock.bootloader.bin
+superbird-boot.bin
+# Spotify details stay off GitHub: pass the client ID to the build, or enter it on the device
+client-id.txt
+*.local.*
+token*.json

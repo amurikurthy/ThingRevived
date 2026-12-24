@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>ThingRevived</title>
+<style>
+  :root{color-scheme:dark}
+  body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0d0c;color:#f3f5f4;font:17px/1.45 system-ui,sans-serif}
+  main{max-width:24rem;padding:2rem;text-align:center}
+  h1{font-size:1.4rem;margin:0 0 .5rem}
+  p{color:#a9b2ae;margin:.5rem 0}
+  a{display:none;margin-top:1.25rem;padding:.9rem 1.4rem;border-radius:999px;background:#f3f5f4;color:#0b0d0c;font-weight:600;text-decoration:none}
+</style>
+<main>
+  <h1 id="t">ThingRevived</h1>
+  <p id="m">A standalone player for the Spotify Car Thing. This page passes a Spotify sign-in back to your own device and keeps nothing.</p>
+  <a id="b">Try again</a>
+</main>
+<script>
+// Spotify only redirects to HTTPS or loopback addresses, so it cannot return to the Car Thing
+// directly. This page hands the one-time code to the device over the phone's own tether.
+// The code is useless without the PKCE verifier, which never leaves the device.
+(() => {
+  const q = new URLSearchParams(location.search), $ = id => document.getElementById(id);
+  const code = q.get('code'), error = q.get('error'), state = q.get('state') || '';
+  if (!code && !error) return;
+  history.replaceState(null, '', location.pathname);
+  // state = <nonce>~<device IPv4>
+  const s = /^([A-Za-z0-9_-]{16,64})~(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(state);
+  const o = s && s.slice(2).map(Number);
+  const local = o && o.every(n => n < 256) &&
+    (o[0] === 10 || (o[0] === 172 && o[1] > 15 && o[1] < 32) || (o[0] === 192 && o[1] === 168));
+  if (!local) {
+    $('t').textContent = 'That link is not valid';
+    $('m').textContent = 'Scan the code on your Car Thing again.';
+    return;
+  }
+  const p = new URLSearchParams({ state });
+  code ? p.set('code', code) : p.set('error', error);
+  const url = 'http://' + o.join('.') + '/cb?' + p;
+  $('t').textContent = 'Finishing on your Car Thing';
+  $('m').textContent = 'This takes a second.';
+  $('b').href = url;
+  setTimeout(() => {
+    $('t').textContent = 'Your phone can’t reach the Car Thing';
+    $('m').textContent = 'Check that Bluetooth tethering is still on, then try again.';
+    $('b').style.display = 'inline-block';
+  }, 6000);
+  location.replace(url);
+})();
+</script>
+</html>
