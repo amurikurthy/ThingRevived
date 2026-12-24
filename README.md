@@ -108,7 +108,8 @@ The ZIP lands in `out/`.
 cd app && cargo test                             # protocol, parsing, timing and settings
 cargo build --features shots && ../tests/app.sh  # the whole app against stand-in services
 tests/terbium/check.sh out/ThingRevived-*.zip    # Terbium's own code opens and "flashes" the ZIP
-tests/emulator.sh                                # starts the flashed image in QEMU
+tests/emulator.py FLASHED.img OUT_DIR            # starts the flashed image in QEMU
+tests/phone/run.sh …                             # the same image, paired with a pretend phone
 ```
 
 `tests/mock.py` stands in for Spotify, the lyrics, cover and weather services, with invented music.
@@ -165,6 +166,8 @@ See [docs/TESTED.md](docs/TESTED.md).
   still play when started on the phone.
 - **Artist pages show albums**, because Spotify removed top songs for apps.
 - **No voice control.** Spotify's rules for apps do not allow it.
+- **Play, skip and volume go out as a Bluetooth remote** when Spotify is not linked. They reached a
+  pretend phone; no real phone has been tried.
 - iPhones only allow Bluetooth tethering if the carrier plan includes Personal Hotspot.
 
 ## Keeping IDs out

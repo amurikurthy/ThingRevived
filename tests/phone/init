@@ -1,0 +1,17 @@
+#!/bin/sh
+# First program of the pretend phone.
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LANG=C.UTF-8
+mount -t proc proc /proc; mount -t sysfs sys /sys; mount -t devtmpfs dev /dev 2>/dev/null; mount -t tmpfs tmp /tmp; mount -t tmpfs run /run; mkdir -p /dev/pts /run/dbus
+mount -t debugfs d /sys/kernel/debug
+for w in $(cat /proc/cmdline); do case $w in phone.link=*) export LINK=${w#*=} ;; esac; done
+ip link set lo up; ip link add br0 type bridge; ip addr add 10.77.0.1/24 dev br0; ip link set br0 up
+dbus-uuidgen --ensure; dbus-daemon --system --fork
+dnsmasq --interface=br0 --bind-interfaces --dhcp-range=10.77.0.10,10.77.0.50,1h --dhcp-leasefile=/tmp/leases --address=/#/10.77.0.1 --no-resolv --port=53
+(cd /phone && MOCK_HOST=10.77.0.1:8099 APP_PORT=80 python3 mock.py 8099 2>&1 | sed 's/^/MOCK /') &
+btattach -B /dev/hvc0 -P h4 -N & 
+i=0; while [ ! -e /sys/class/bluetooth/hci0 ] && [ $i -lt 50 ]; do sleep 0.2; i=$((i + 1)); done
+printf '[General]\nClass=0x5a020c\nControllerMode=bredr\nDiscoverableTimeout=0\n[Policy]\nAutoEnable=true\n' > /etc/bluetooth/main.conf
+printf '[General]\nClassicBondedOnly=true\nUserspaceHID=false\n' > /etc/bluetooth/input.conf
+/usr/libexec/bluetooth/bluetoothd -n &
+sleep 3
+while :; do python3 /phone/phone.py; echo "PHONE stopped"; sleep 3; done

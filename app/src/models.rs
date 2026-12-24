@@ -1,6 +1,6 @@
 //! List models that hold plain data and hand out pictures as they arrive. A row asks for its
 //! cover only when the UI first draws it, so long libraries cost nothing until scrolled to.
-use crate::art::{Art, Want};
+use crate::art::{Art, Turn, Want};
 use crate::spotify::{Item, Song};
 use crate::{Card, Row, Track};
 use slint::{Image, Model, ModelNotify, ModelRc, ModelTracker, VecModel};
@@ -24,10 +24,10 @@ fn register(m: Weak<dyn Redraw>) -> u64 {
     id
 }
 /// The picture if it is in memory; otherwise asks for it and redraws the row when it lands.
-fn picture(art: &Art, id: u64, row: usize, w: Want) -> Option<Image> {
+fn picture(art: &Art, turn: Turn, id: u64, row: usize, w: Want) -> Option<Image> {
     if w.url.is_empty() { return None; }
     if let Some(p) = art.cached(&w) { return Some(Image::from_rgba8(p)); }
-    art.load(w, move |_| {
+    art.load(w, turn, move |_| {
         let _ = slint::invoke_from_event_loop(move || {
             let m = LIVE.with(|l| l.borrow().get(&id).and_then(Weak::upgrade));
             if let Some(m) = m { m.redraw(row); }
@@ -51,7 +51,7 @@ impl Redraw for Cards { fn redraw(&self, r: usize) { self.notify.row_changed(r);
 impl Model for Cards {
     type Data = Card;
     fn row_count(&self) -> usize { self.items.borrow().len() }
-    fn row_data(&self, r: usize) -> Option<Card> { self.items.borrow().get(r).map(|i| card(i, picture(&self.art, self.id, r, want(i, self.size)))) }
+    fn row_data(&self, r: usize) -> Option<Card> { self.items.borrow().get(r).map(|i| card(i, picture(&self.art, Turn::Waiting, self.id, r, want(i, self.size)))) }
     fn model_tracker(&self) -> &dyn ModelTracker { &self.notify }
     fn as_any(&self) -> &dyn Any { self }
 }
@@ -78,7 +78,7 @@ impl Model for Grid {
     fn row_data(&self, r: usize) -> Option<Row> {
         let g = self.items.borrow();
         if r * 4 >= g.len() { return None; }
-        let v: Vec<Card> = g[r * 4..(r * 4 + 4).min(g.len())].iter().map(|i| card(i, picture(&self.art, self.id, r, want(i, CARD)))).collect();
+        let v: Vec<Card> = g[r * 4..(r * 4 + 4).min(g.len())].iter().map(|i| card(i, picture(&self.art, Turn::Scrolled, self.id, r, want(i, CARD)))).collect();
         Some(Row { cards: ModelRc::new(VecModel::from(v)) })
     }
     fn model_tracker(&self) -> &dyn ModelTracker { &self.notify }
@@ -109,7 +109,7 @@ impl Model for Songs {
     fn row_data(&self, r: usize) -> Option<Track> {
         self.items.borrow().get(r).map(|s| {
             let url = if s.art_small.is_empty() { &s.art } else { &s.art_small };
-            let img = if self.show_art { picture(&self.art, self.id, r, Want { url: url.clone(), size: SMALL, round: false }) } else { None };
+            let img = if self.show_art { picture(&self.art, Turn::Scrolled, self.id, r, Want { url: url.clone(), size: SMALL, round: false }) } else { None };
             Track {
                 uri: s.uri.as_str().into(), title: s.title.as_str().into(), artist: s.artist.as_str().into(),
                 time: if s.ms > 0 { clock(s.ms).into() } else { Default::default() },

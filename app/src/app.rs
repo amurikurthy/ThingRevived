@@ -2,7 +2,7 @@
 //!
 //! Rule that keeps it smooth: nothing here blocks. Network, decoding and disk happen on workers,
 //! which hand results back with `ui(..)`. Presses change the screen first and the phone second.
-use crate::art::{self, Art, Want};
+use crate::art::{self, Art, Turn, Want};
 use crate::bt::{avrcp, hid, Bt, BtEvent};
 use crate::device;
 use crate::input::Input;
@@ -123,6 +123,9 @@ pub struct State {
     held: Option<(u8, Instant)>,
     top_down: Option<Instant>,
     touched: Instant,
+    /// when the sleep timer pauses the music, and the minutes it was set to
+    sleep: Option<(Instant, i32)>,
+    log_perf: bool,
     screen: device::Screen,
     weather: Weather,
     /// things that failed for want of a connection, and when to try again
@@ -247,24 +250,41 @@ impl State {
                 self.look_ahead();
             } else if has {
                 self.show_cover(String::new());
-                if self.online {
-                    self.job(move || {
-                        let found = art::find_cover(&title, &artist, &album).ok().flatten().unwrap_or_default();
-                        ui(move |s| {
-                            if s.shown_song == key && !found.is_empty() { s.show_cover(found.clone()); }
-                            s.remember(Heard { title, artist, art: found });
-                        });
-                    });
-                }
+                self.remember(Heard { title: title.clone(), artist: artist.clone(), art: String::new() });
+                self.want_cover(title, artist, album);
             } else { self.show_cover(String::new()); }
         }
         self.tick();
     }
 
+    /// Bluetooth gives no picture, so it is looked up by name. The song is often known before the
+    /// internet is.
+    fn want_cover(&mut self, title: String, artist: String, album: String) {
+        if !self.online { return self.retry("cover"); }
+        let key = self.shown_song.clone();
+        self.job(move || {
+            let r = art::find_cover(&title, &artist, &album);
+            ui(move |s| {
+                let now = s.shown_song == key;
+                match r {
+                    Ok(Some(found)) => { if now { s.show_cover(found.clone()); } s.remember(Heard { title, artist, art: found }); }
+                    Ok(None) => {}
+                    Err(_) => if now { s.retry("cover"); }
+                }
+            });
+        });
+    }
+
+    fn cover_again(&mut self) {
+        if self.from_spotify() || self.side.song.title.is_empty() { return; }
+        let s = self.side.song.clone();
+        self.want_cover(s.title, s.artist, s.album);
+    }
+
     /// Next covers are fetched and decoded before they are needed, so a skip shows them at once.
     fn look_ahead(&mut self) {
         self.ask(|s| s.queue(), |s, r| if let Ok(q) = r {
-            for n in q.iter().take(2) { for size in [320, 56] { s.art.load(Want { url: n.art.clone(), size, round: false }, |_| {}); } }
+            for n in q.iter().take(2) { for size in [320, 56] { s.art.load(Want { url: n.art.clone(), size, round: false }, Turn::Now, |_| {}); } }
             s.set_queue(q);
         });
     }
@@ -285,15 +305,16 @@ impl State {
         let u = url.clone();
         self.later("cover", 1200, move |s| if s.shown_art == u { s.on(|a| a.set_has_cover(false)); });
         let art = self.art.clone();
-        self.art.load(big, move |b| art.load(small, move |sm| ui(move |s| if s.shown_art == url { s.timers.remove("cover"); s.put_cover(b, sm); })));
+        self.art.load(big, Turn::Now, move |b| art.load(small, Turn::Now, move |sm| ui(move |s| if s.shown_art == url { s.timers.remove("cover"); s.put_cover(b, sm); })));
     }
     fn put_cover(&mut self, big: art::Pixels, small: art::Pixels) {
         let (r, g, b) = art::tint(&small);
         self.on(|a| { a.set_cover(Image::from_rgba8(big)); a.set_cover_small(Image::from_rgba8(small)); a.set_tint(Color::from_rgb_u8(r, g, b)); a.set_has_cover(true); });
     }
 
-    fn remember(&mut self, h: Heard) {
+    fn remember(&mut self, mut h: Heard) {
         if self.linked() { return; }
+        if h.art.is_empty() { if let Some(x) = self.heard.iter().find(|x| x.title == h.title && x.artist == h.artist) { h.art = x.art.clone(); } }
         self.heard.retain(|x| x.title != h.title || x.artist != h.artist);
         self.heard.insert(0, h);
         self.heard.truncate(20);
@@ -685,7 +706,7 @@ impl State {
         });
         if now.is_none() {
             let uri = i.uri.clone();
-            self.art.load(w, move |p| ui(move |s| if s.open.as_ref().is_some_and(|o| o.item.uri == uri) {
+            self.art.load(w, Turn::Now, move |p| ui(move |s| if s.open.as_ref().is_some_and(|o| o.item.uri == uri) {
                 let (r, g, b) = art::tint(&p);
                 s.on(|a| { let mut d = a.get_detail(); d.has_art = true; a.set_detail(d); a.set_detail_art(Image::from_rgba8(p)); a.set_detail_tint(Color::from_rgb_u8(r, g, b)); });
             }));
@@ -926,9 +947,10 @@ impl State {
             let due: Vec<&'static str> = self.again.iter().filter(|(_, t)| **t <= Instant::now()).map(|(k, _)| *k).collect();
             for k in due {
                 self.again.remove(k);
-                match k { "library" => self.refresh_library(), "weather" => self.refresh_weather(), _ => self.want_lyrics() }
+                match k { "library" => self.refresh_library(), "weather" => self.refresh_weather(), "cover" => self.cover_again(), _ => self.want_lyrics() }
             }
         }
+        if self.sleep.is_some_and(|s| s.0 <= Instant::now()) { self.sleep = None; if self.clock().playing { self.play_pause(); } }
         let idle = self.touched.elapsed();
         let playing = self.clock().playing;
         let Some((page, sheet, player)) = self.on(|a| (a.get_page(), a.get_sheet(), a.get_player_open())) else { return };
@@ -937,6 +959,7 @@ impl State {
             let m = self.settings.saver_minutes;
             if !playing && m > 0 && idle > Duration::from_secs(m as u64 * 60) { self.on(|a| a.set_sheet(Sheet::Saver)); }
         }
+        if self.log_perf { let r = perf::take(); if r.frames > 0 { eprintln!("frames: {r:?}"); } }
         if self.settings.show_perf {
             let r = perf::take();
             let gpu = if r.software { format!("{}: SOFTWARE DRAWING, not the GPU", r.gpu) } else { r.gpu.clone() };
@@ -1062,6 +1085,7 @@ impl State {
             row("zone", "Time zone", if st.timezone.is_empty() { "Set by linking Spotify or choosing a town" } else { "" }, st.timezone.rsplit('/').next().unwrap_or("").replace('_', " "), "step", false),
             row("auto", "Automatic brightness", "Uses the light sensor", String::new(), "switch", st.auto_brightness),
             row("bright", "Brightness", if st.auto_brightness { "Used when automatic is off" } else { "" }, format!("{}%", st.brightness), "step", false),
+            row("sleep", "Sleep timer", &self.sleep.map_or("Pauses the music".to_string(), |s| format!("Pauses the music in {} min", s.0.saturating_duration_since(Instant::now()).as_secs() / 60 + 1)), self.sleep.map_or("Off".into(), |s| format!("{} min", s.1)), "step", false),
             row("saver", "Clock screen", "When nothing is playing", if st.saver_minutes == 0 { "Off".into() } else { format!("{} min", st.saver_minutes) }, "step", false),
             row("vstep", "Knob volume step", "", format!("{}", st.volume_step), "step", false),
             row("knob", "Reverse the knob", "", String::new(), "switch", st.knob_reversed),
@@ -1103,6 +1127,7 @@ impl State {
             "auto" => s.auto_brightness = !s.auto_brightness,
             "bright" => { s.brightness = (s.brightness + by * 5).clamp(5, 100); s.auto_brightness = false; }
             "saver" => { let v = [0, 1, 2, 5, 10, 30]; let at = v.iter().position(|x| *x == s.saver_minutes).unwrap_or(3) as i32; s.saver_minutes = v[(at + by).clamp(0, 5) as usize]; }
+            "sleep" => { let m = (self.sleep.map_or(0, |s| s.1) + by * 15).clamp(0, 120); self.sleep = (m > 0).then(|| (Instant::now() + Duration::from_secs(m as u64 * 60), m)); }
             "vstep" => s.volume_step = (s.volume_step + by).clamp(1, 10),
             "knob" => s.knob_reversed = !s.knob_reversed,
             "perf" => { s.show_perf = !s.show_perf; let on = s.show_perf; perf::take(); self.on(|a| a.set_perf_on(on)); }
@@ -1213,7 +1238,7 @@ pub fn start(w: &MainWindow, bluetooth: bool) {
         side: BtSide::default(), sp: Playback::default(), sp_clock: Clock::default(), hold: None, shown_song: String::new(), shown_art: String::new(), online: false,
         cache: load("library.json"), heard: load("heard.json"), tabs: Default::default(), grid: Grid::new(&art, vec![]), liked: Songs::new(&art, true, vec![], ""), liked_next: None, liked_loaded: false,
         songs: Songs::new(&art, false, vec![], ""), queue: Songs::new(&art, true, vec![], ""), open: None, trail: vec![], generation: 0, results: vec![], places: vec![], entry: false, devices: vec![], waiting: None,
-        lyrics: None, lyrics_key: String::new(), nudge: 0, server: None, confirm: None, held: None, top_down: None, touched: Instant::now(), screen: device::Screen::default(), weather: Weather::default(), again: HashMap::new(), timers: HashMap::new(), art,
+        lyrics: None, lyrics_key: String::new(), nudge: 0, server: None, confirm: None, held: None, top_down: None, touched: Instant::now(), sleep: None, log_perf: std::env::var_os("THINGREVIVED_LOG_FRAMES").is_some(), screen: device::Screen::default(), weather: Weather::default(), again: HashMap::new(), timers: HashMap::new(), art,
     };
     device::Screen::prepare();
     STATE.with(|s| *s.borrow_mut() = Some(state));

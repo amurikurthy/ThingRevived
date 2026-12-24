@@ -44,7 +44,7 @@ for u in apt-daily.timer apt-daily-upgrade.timer dpkg-db-backup.timer e2scrub_al
   ssh.service ssh.socket getty@tty1.service serial-getty@ttyAML0.service console-getty.service systemd-networkd-wait-online.service systemd-hwdb-update.service \
   systemd-journal-flush.service systemd-update-utmp.service systemd-update-utmp-runlevel.service systemd-boot-update.service systemd-pcrlock-make-policy.service \
   systemd-machine-id-commit.service systemd-firstboot.service systemd-random-seed.service systemd-tpm2-setup.service systemd-tpm2-setup-early.service systemd-pcrmachine.service \
-  systemd-pcrphase.service systemd-pcrphase-sysinit.service sys-kernel-tracing.mount dev-hugepages.mount dev-mqueue.mount; do
+  systemd-pcrphase.service systemd-pcrphase-sysinit.service systemd-journal-catalog-update.service systemd-update-done.service systemd-logind.service systemd-user-sessions.service sys-kernel-tracing.mount dev-hugepages.mount dev-mqueue.mount; do
   ln -sfn /dev/null "$W/etc/systemd/system/$u"
 done
 

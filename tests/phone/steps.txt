@@ -1,0 +1,13 @@
+# The Car Thing's side: what a person would press, and when to look.
+until renderer: 60
+wait 17
+shot 2-code
+key ret
+wait 5
+shot 3-link
+wait 24
+shot 4-home
+key 1
+key ret
+wait 4
+shot 5-paused

@@ -36,7 +36,12 @@ impl Memory {
 }
 
 type Done = Box<dyn FnOnce(Pixels) + Send>;
-struct Queue { jobs: VecDeque<(Want, Done)> }
+#[derive(Default)]
+struct Queue { now: VecDeque<(Want, Done)>, jobs: VecDeque<(Want, Done)> }
+
+/// Who goes first. The song that is playing always does.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Turn { Now, Scrolled, Waiting }
 
 #[derive(Clone)]
 pub struct Art { memory: Arc<Mutex<Memory>>, queue: Arc<(Mutex<Queue>, Condvar)>, trim: Sender<()> }
@@ -44,7 +49,7 @@ pub struct Art { memory: Arc<Mutex<Memory>>, queue: Arc<(Mutex<Queue>, Condvar)>
 impl Art {
     pub fn new() -> Self {
         let (trim, rx) = channel();
-        let a = Art { memory: Default::default(), queue: Arc::new((Mutex::new(Queue { jobs: VecDeque::new() }), Condvar::new())), trim };
+        let a = Art { memory: Default::default(), queue: Arc::new((Mutex::new(Queue::default()), Condvar::new())), trim };
         for n in 0..2 {
             let a = a.clone();
             std::thread::Builder::new().name(format!("art-{n}")).spawn(move || a.work()).unwrap();
@@ -58,13 +63,15 @@ impl Art {
 
     pub fn cached(&self, w: &Want) -> Option<Pixels> { self.memory.lock().unwrap().get(w) }
 
-    /// Newest request first: what just scrolled into view matters most.
-    pub fn load(&self, w: Want, done: impl FnOnce(Pixels) + Send + 'static) {
+    /// `Scrolled` goes newest first, since what just came into view matters most; `Waiting` keeps its
+    /// place, so the home page fills from the top.
+    pub fn load(&self, w: Want, turn: Turn, done: impl FnOnce(Pixels) + Send + 'static) {
         if w.url.is_empty() { return; }
         let (m, c) = &*self.queue;
         let mut q = m.lock().unwrap();
-        q.jobs.push_front((w, Box::new(done)));
-        q.jobs.truncate(120);
+        let j = (w, Box::new(done) as Done);
+        match turn { Turn::Now => q.now.push_back(j), Turn::Scrolled => q.jobs.push_front(j), Turn::Waiting => q.jobs.push_back(j) }
+        q.jobs.truncate(200);
         c.notify_one();
     }
 
@@ -73,7 +80,7 @@ impl Art {
             let (w, done) = {
                 let (m, c) = &*self.queue;
                 let mut q = m.lock().unwrap();
-                loop { if let Some(j) = q.jobs.pop_front() { break j; } q = c.wait(q).unwrap(); }
+                loop { if let Some(j) = q.now.pop_front().or_else(|| q.jobs.pop_front()) { break j; } q = c.wait(q).unwrap(); }
             };
             if let Some(p) = self.cached(&w) { done(p); continue; }
             match bytes(&w.url).and_then(|b| render(&b, w.size, w.round)) {

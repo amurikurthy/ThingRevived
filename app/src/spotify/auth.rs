@@ -237,4 +237,30 @@ mod tests {
         assert!(private("172.20.10.1".parse().unwrap()));
         assert!(!private("8.8.8.8".parse().unwrap()));
     }
+    #[test]
+    fn pages_for_a_new_id() {
+        let dir = std::env::temp_dir().join(format!("tr-link-{}", std::process::id()));
+        std::env::set_var("THINGREVIVED_STATE", &dir);
+        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let e = events.clone();
+        let _s = Server::start(port, Link::default(), move |x| e.lock().unwrap().push(x)).unwrap();
+        let a: ureq::Agent = ureq::Agent::config_builder().max_redirects(0).max_redirects_will_error(false).http_status_as_error(false).proxy(None).build().into();
+        let url = |p: &str| format!("http://127.0.0.1:{port}{p}");
+        let first = a.get(url("/")).call().unwrap().body_mut().read_to_string().unwrap();
+        assert!(first.contains("Client ID") && first.contains(DEFAULT_RETURN));
+        let wrong = a.post(url("/id")).send_form([("id", "hello")]).unwrap().body_mut().read_to_string().unwrap();
+        assert!(wrong.contains("does not look like"));
+        let id = "c3".repeat(16);
+        let r = a.post(url("/id")).send_form([("id", id.as_str())]).unwrap();
+        assert_eq!(r.status(), 303);
+        let to = r.headers()["location"].to_str().unwrap().to_string();
+        assert!(to.starts_with("https://accounts.spotify.com/authorize?") && to.contains(&id) && to.contains("code_challenge_method=S256") && to.contains("~127.0.0.1") && !to.contains("secret"), "{to}");
+        // an answer that did not start here is refused
+        assert_eq!(a.get(url("/cb?state=someone~127.0.0.1&code=x")).call().unwrap().status(), 400);
+        a.get(url("/tz?z=Europe%2FParis")).call().unwrap();
+        a.get(url("/tz?z=%3Cscript%3E")).call().unwrap();
+        assert_eq!(*events.lock().unwrap(), vec![LinkEvent::Zone("Europe/Paris".into())]);
+        assert_eq!(load::<Link>("spotify.json").client_id, id);
+    }
 }
