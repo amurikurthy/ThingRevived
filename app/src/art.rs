@@ -2,6 +2,7 @@
 //!
 //! Pictures arrive in the UI at exactly the size they are drawn, with the rounded corners already
 //! in the pixels. The GPU then does one textured quad per cover: no scaling, no clip layers.
+use crate::models::{CARD, COVER, SMALL};
 use crate::net;
 use slint::{Rgba8Pixel, SharedPixelBuffer};
 use std::collections::HashMap;
@@ -143,9 +144,9 @@ impl Art {
 
 /// The error says whether asking again soon is pointless.
 fn fetch(w: &Want) -> Result<Pixels, (String, bool)> {
-    let b = bytes(&w.url).map_err(|e| { let gone = e.starts_with("status 4"); (e, gone) })?;
+    let b = bytes(&w.url, w.size).map_err(|e| { let gone = e.starts_with("status 4"); (e, gone) })?;
     render(&b, w.size, w.round).map_err(|e| {
-        let _ = std::fs::remove_file(file(&w.url)); // half a picture must not be kept
+        for f in kept(&w.url, w.size) { let _ = std::fs::remove_file(f); } // half a picture must not be kept
         (e, false)
     })
 }
@@ -157,10 +158,19 @@ fn file(url: &str) -> std::path::PathBuf {
     disk().join(Sha256::digest(url.as_bytes())[..12].iter().map(|b| format!("{b:02x}")).collect::<String>())
 }
 
-fn bytes(url: &str) -> Result<Vec<u8>, String> {
-    let f = file(url);
-    if let Ok(b) = std::fs::read(&f) { return Ok(b); }
-    let b = net::get_bytes(url, 3 << 20)?;
+/// Where a picture may be kept: whole, as a tether brings it, or as the phone app cut it to size.
+fn kept(url: &str, size: u32) -> Vec<std::path::PathBuf> {
+    let mut v = vec![file(url)];
+    v.extend([SMALL, CARD, COVER].into_iter().filter(|s| *s >= size).map(|s| file(&format!("{url}@{s}"))));
+    v
+}
+
+fn bytes(url: &str, size: u32) -> Result<Vec<u8>, String> {
+    for f in kept(url, size) { if let Ok(b) = std::fs::read(&f) { return Ok(b); } }
+    let app = crate::link::current().is_some();
+    let cut = [SMALL, CARD, COVER].into_iter().find(|s| *s >= size).unwrap_or(COVER);
+    let f = if app { file(&format!("{url}@{cut}")) } else { file(url) };
+    let b = net::Want { name: "cover", with: serde_json::json!({ "url": url, "size": cut }), url: url.into(), secs: 20 }.bytes(3 << 20)?;
     let _ = std::fs::create_dir_all(disk());
     // whole or not at all, so pulling the plug never leaves half a picture
     let t = f.with_extension(format!("{:?}", std::thread::current().id()).replace(|c: char| !c.is_ascii_digit(), ""));
@@ -229,6 +239,10 @@ pub fn tint(p: &Pixels) -> (u8, u8, u8) {
 
 /// A cover for a song known only by name, from MusicBrainz and the Cover Art Archive.
 pub fn find_cover(title: &str, artist: &str, album: &str) -> Result<Option<String>, String> {
+    // the phone's own player usually has the picture
+    if let Some(l) = crate::link::current() {
+        if let Ok(m) = l.ask("cover.now", serde_json::json!({ "title": title, "artist": artist }), 6) { if let Some(u) = m.head["value"].as_str() { return Ok(Some(u.into())); } }
+    }
     let mb = net::base("THINGREVIVED_MB", "https://musicbrainz.org");
     let caa = net::base("THINGREVIVED_CAA", "https://coverartarchive.org");
     let clean = |s: &str| s.replace(['"', '\\'], " ");
@@ -238,7 +252,7 @@ pub fn find_cover(title: &str, artist: &str, album: &str) -> Result<Option<Strin
     tries.push((format!("{mb}/ws/2/recording?fmt=json&limit=4&query="), format!("recording:\"{}\" AND artist:\"{}\"", clean(crate::lyrics::plain_title(title)), clean(&artist)), "recordings"));
     for (i, (url, q, field)) in tries.into_iter().enumerate() {
         if i > 0 { std::thread::sleep(std::time::Duration::from_millis(1100)); } // their limit is one a second
-        let v = net::get_json(&format!("{url}{}", net::encode(&q)))?;
+        let v = net::Want { name: "cover.search", with: serde_json::json!({ "of": field, "query": q }), url: format!("{url}{}", net::encode(&q)), secs: 20 }.json()?;
         let mut ids = Vec::new();
         for x in v[field].as_array().into_iter().flatten() {
             if x["score"].as_i64().unwrap_or(0) < 85 { continue; }
@@ -247,7 +261,7 @@ pub fn find_cover(title: &str, artist: &str, album: &str) -> Result<Option<Strin
         }
         for id in ids.iter().take(4) {
             let u = format!("{caa}/release/{id}/front-500");
-            if bytes(&u).is_ok() { return Ok(Some(u)); }
+            if bytes(&u, COVER).is_ok() { return Ok(Some(u)); }
         }
     }
     Ok(None)

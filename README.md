@@ -1,14 +1,19 @@
 # ThingRevived
 
-A fast, standalone music screen for the Spotify Car Thing (superbird). It gets online through your
-phone's Bluetooth tethering, so there is no companion app and nothing to keep running on a computer.
+A fast music screen for the Spotify Car Thing (superbird), with a small Android app that brings it
+your Spotify library, lyrics, weather, calls and the notifications you choose. The two talk over
+Bluetooth. No tethering, no computer, and no account but your own.
 
-**State: 0.1, early.** Version 0.1.0 runs on a real Car Thing with a real phone and Spotify account.
-Each version is tested in an emulator first. See [What is tested](#what-is-tested) before you flash.
+**State: 0.2, early.** Version 0.1.0 ran on a real Car Thing. The phone app is new in 0.2 and has only
+been tested in emulators. See [What is tested](#what-is-tested) before you flash.
 
 | Home | Player | Lyrics |
 |---|---|---|
 | ![Home](docs/screens/home.png) | ![Player](docs/screens/player.png) | ![Lyrics](docs/screens/lyrics.png) |
+
+| Weather | A call comes in | The phone app |
+|---|---|---|
+| ![Weather](docs/screens/weather.png) | ![A call](docs/screens/call.png) | <img src="docs/screens/phone-app.png" width="200" alt="The phone app"> |
 
 ## What it does
 
@@ -18,24 +23,60 @@ Each version is tested in an emulator first. See [What is tested](#what-is-teste
   "play on" for your speakers and computers
 - **Synced lyrics**, with timing you can nudge by 0.1 s for one song or for all of them
 - **Weather** with an hourly and five-day forecast, and a rain radar of the last two hours
-- **A bar on top** with the time, the weather and your phone: connected, online, and its battery if the
-  phone shares it over Bluetooth (iPhones do, most Android phones don't)
+- **Any player on the phone**, such as YouTube Music or a podcast app: title, cover, lyrics, play, skip
+  and seek
+- **Calls and notifications** as a small card on top, from the apps you pick. The screen under it stays
+  in use, and Back puts it away
+- **A bar on top** with the time, the weather, and whether your phone is there, online and charged
 - **Quick settings**: pull down from the top, or hold the button on top, for brightness, sleep timer,
   play and pause
 - **Everything from the knob**: turn to move, press to choose. Hold it on the player to reach every
   button there. In Settings, press a row, turn to change it, press again to leave
 - Large text and buttons, with nothing to tap behind the knob, and a keyboard that slides up below it
-- Four preset buttons (hold to save what is playing), a clock screen, automatic brightness, and a
-  frame rate readout and test
+- Four preset buttons: hold one to save what is playing, or let it open a page or control playback
+- Six accent colors, a clock screen, automatic brightness, and a frame rate readout and test
 
-Without a Spotify link it still works as a Bluetooth screen: song, artist, position, lyrics, covers,
-play, pause, skip and volume for whatever your phone is playing.
+Without the app or a Spotify link it still works as a Bluetooth screen: song, artist, position, play,
+pause, skip and volume for whatever your phone is playing.
 
-## First start
+## Setting up
 
-1. The screen asks you to turn on Bluetooth tethering and pair your phone.
-2. It shows a QR code. Scan it, and your phone opens Spotify's own approval page. Tap Agree.
-3. Or press **Just use Bluetooth**, and link Spotify later from Settings.
+The short version of all this is in [docs/INSTALL.md](docs/INSTALL.md).
+
+You need the two files of the same version: `ThingRevived-….apk` for the phone (Android 13 or later) and
+the ZIP for the Car Thing. [Build both](#building) yourself, or use the pair you were given.
+
+1. **Install the app.** Open the APK on the phone. Android asks to allow installs from the app you opened
+   it with, and Play Protect may warn that it doesn't know the developer.
+2. **Flash the Car Thing**, as [below](#flashing), and give it power.
+3. In the app, press **Connect the Car Thing**, allow what Android asks, and pick ThingRevived. If both
+   show a number, check that it is the same.
+4. Press **Link Spotify**. A browser opens Spotify's own page. Tap Agree.
+5. Under **Permissions** in the app, press **Fix** beside whatever isn't on. For notification access,
+   Android first says it is a **restricted setting**, because the app isn't from a store. Close that
+   message, open **App info**, tap the three dots at the top, choose **Allow restricted settings**, and
+   press Fix again.
+6. Under **On the Car Thing**, choose which apps may pop up. At first only your text messages do.
+
+From then on it connects by itself when the Car Thing gets power, also after the phone restarts.
+
+### What the app may do, and why
+
+| Permission | For | Without it |
+|---|---|---|
+| Nearby devices | Talking to the Car Thing | Nothing works |
+| Notification access (a switch in Settings) | The song on in any app, calls, and pop-ups | Spotify still works, but controls answer slower, and the rest is missing |
+| Phone calls | Answering and hanging up. It can't place calls or see your call list | You see who calls, and answer on the phone |
+| Notifications | The quiet note Android wants while an app stays connected | It still works |
+| Companion device (you pick the Car Thing from Android's list) | Starting by itself | Open the app to connect |
+| Given at install: internet, running while connected, starting after a restart | Spotify, covers, lyrics, weather, and staying connected | |
+
+It never asks for location, contacts, messages, the call list, files or the microphone. What your
+notifications say goes to the Car Thing and nowhere else, and is never saved or logged. Android itself
+hides sign-in codes from apps like this one.
+
+The app is not an internet connection for the Car Thing. It answers a fixed list of questions, such as
+"this album" or "the weather here" ([the list](docs/PLAN.md#the-link)), and makes those requests itself.
 
 ### Each person uses their own Spotify app ID
 
@@ -44,23 +85,23 @@ no shared ID can ship here. You need this once. Spotify asks that the app's owne
 
 1. Open [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard) and create an app.
 2. Tick **Web API** and add this redirect URI exactly: `https://amurikurthy.github.io/ThingRevived/`
-3. Scan the code on the Car Thing. The first time, the page asks for the app's Client ID.
+3. Copy its Client ID into the phone app. The client secret is not needed, so leave it where it is.
 
-That page only passes the answer back to the Car Thing on your own tether. It works with anyone's ID,
-stores nothing and holds none ([source](docs/index.html)). To skip the typing, put your ID into your
-own copy of the ZIP on your computer:
+If you typed the ID on an earlier version, the app takes it over from the Car Thing, and you only
+approve once more. The return page only passes the answer back to the app on the same phone. It works with
+anyone's ID, stores nothing and holds none ([source](docs/index.html)). Spotify ends sign-ins after six
+months, and the app then asks again.
 
-```
-python3 tools/personal_zip.py ThingRevived-0.1.1-terbium.zip
-```
+### Without the app
 
-The result is named `ThingRevived-PERSONAL-…`. Do not share it. Sign-ins are kept on the Car Thing
-only, and Spotify ends them after six months, when you scan again.
+**Settings, Bluetooth tethering** on the Car Thing brings back the way of 0.1, for a phone that can't
+have the app: the Car Thing goes online through the phone's tethering, and links with a QR code. Pop-ups
+and calls need the app.
 
 ## Flashing
 
 **Read this first.** The first flash replaces everything on the Car Thing. Going from one version of
-ThingRevived to the next needs only step 3, and keeps your phone, Spotify link and settings.
+ThingRevived to the next needs only step 3, and keeps your phone and settings.
 
 ### 1. Make a backup of what is on it now
 
@@ -108,16 +149,26 @@ rustup target add aarch64-unknown-linux-gnu
 sudo -E os/scripts/build.sh          # or run 20 to 60 one at a time
 ```
 
-The ZIP lands in `out/`.
+The ZIP lands in `out/`. The phone app needs only Java 17 and three small tools, and no Android Studio:
+
+```
+sudo apt install openjdk-21-jdk-headless aapt zipalign apksigner
+phone/build.sh                       # makes build/phone/ThingRevived-….apk
+```
+
+It is signed with a key made on your computer the first time. Keep `build/phone/key`: Android only
+updates an app over one with the same key.
 
 ## Testing
 
 ```
 cd app && cargo test                             # protocol, parsing, timing and settings
-cargo build --features shots && ../tests/app.sh  # the whole app against stand-in services
+cargo build --features shots && ../tests/app.sh  # the Car Thing's side against stand-in services
+tests/app.sh phone                               # the same through the phone app's code, with no tether
+phone/test.sh                                    # the phone app itself on Android 16's code
 tests/terbium/check.sh out/ThingRevived-*.zip    # Terbium's own code opens and "flashes" the ZIP
 tests/emulator.py FLASHED.img OUT_DIR            # starts the flashed image in QEMU
-tests/phone/run.sh …                             # the same image, paired with a pretend phone
+tests/phone/run.sh …                             # the same image, paired with a pretend phone (APP=1: with the app)
 ```
 
 `tests/mock.py` stands in for Spotify, the lyrics, cover and weather services, with invented music.
@@ -130,8 +181,10 @@ tests/phone/run.sh …                             # the same image, paired with
 | `app/ui` | Every screen, in Slint |
 | `app/src/app.rs` | State and behaviour. Runs on the drawing thread and never waits |
 | `app/src/spotify` | Official sign-in (PKCE, no secret) and Web API |
-| `app/src/bt` | Pairing, tethering, song details (AVRCP) and remote keys (HID) |
+| `app/src/link.rs`, `app/src/bt` | The link to the phone app, pairing, song details (AVRCP), remote keys (HID) and tethering |
 | `app/src/{art,lyrics,weather,radar}.rs` | Covers, LRCLIB lyrics, Open-Meteo, RainViewer |
+| `phone/core` | The half of the link that asks Spotify and the others. Plain Java, so tests run it without a phone |
+| `phone/app` | The Android app around it: connection, permissions, player, calls and notifications |
 | `os/kernel` | Linux 7.0.2 patches, device tree and options |
 | `os/rootfs` | Files laid over a cut-down Ubuntu 24.04 |
 | `os/scripts` | The build, one step per file |
@@ -177,7 +230,8 @@ See [docs/TESTED.md](docs/TESTED.md).
 ## Limits worth knowing
 
 - **Lyrics follow the phone.** Spotify's rules do not let its data be combined with another lyrics
-  service, so lyrics are looked up only from the song details your phone sends over Bluetooth.
+  service, so lyrics are looked up only from the song details the phone's own player gives.
+- **The phone app is for Android.** An iPhone can be used with tethering, as before.
 - **Sound never plays through the Car Thing.** It has no speaker.
 - **Playlists made by Spotify**, such as Discover Weekly or an artist's radio, don't show apps their
   songs. Play and Shuffle work, and the page then lists what is playing and what comes next.

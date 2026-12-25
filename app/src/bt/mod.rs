@@ -1,13 +1,16 @@
-//! Everything the phone is used for: pairing, internet over its tether, song details, media keys.
+//! Everything the phone is used for: pairing, the link to its app, song details, media keys, and
+//! internet over a tether for those who want that instead of the app.
 pub mod avrcp;
 pub mod hid;
 pub mod l2cap;
 
-use crate::net;
+use crate::{link, net};
 use avrcp::Command as Avrcp;
 use l2cap::{parse_addr, Channel};
 use std::collections::HashMap;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+use std::os::fd::AsRawFd;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use zbus::blocking::{Connection, Proxy};
@@ -33,7 +36,13 @@ pub enum BtEvent {
     TetherNote(String),
     MediaLink(bool),
     Media(avrcp::Event),
+    /// something the phone app says unasked
+    App(serde_json::Value, Vec<u8>),
+    AppGone,
 }
+
+/// Off unless chosen in Settings: many phones refuse it on mobile data.
+pub static TETHER: AtomicBool = AtomicBool::new(false);
 
 type Managed = HashMap<OwnedObjectPath, HashMap<String, HashMap<String, OwnedValue>>>;
 
@@ -85,6 +94,55 @@ impl Record {
     fn release(&self) {}
     fn new_connection(&self, _device: ObjectPath<'_>, _fd: zbus::zvariant::OwnedFd, _props: HashMap<String, OwnedValue>) {}
     fn request_disconnection(&self, _device: ObjectPath<'_>) {}
+}
+
+/// Where the phone app connects. BlueZ listens, and lets only paired phones in, over an encrypted link.
+struct AppDoor(Sender<BtEvent>);
+#[zbus::interface(name = "org.bluez.Profile1")]
+impl AppDoor {
+    fn release(&self) {}
+    fn new_connection(&self, _device: ObjectPath<'_>, fd: zbus::zvariant::OwnedFd, _props: HashMap<String, OwnedValue>) { serve_app(std::fs::File::from(std::os::fd::OwnedFd::from(fd)), self.0.clone()); }
+    fn request_disconnection(&self, _device: ObjectPath<'_>) {}
+}
+
+/// What the app hears first. It gets the ID of the person's own Spotify app, if one was typed here
+/// before, so that it need not be typed again on the phone.
+fn hello() -> serde_json::Value {
+    serde_json::json!({ "news": "hello", "protocol": link::PROTOCOL, "version": env!("CARGO_PKG_VERSION"), "client_id": crate::spotify::auth::Link::read().client_id })
+}
+fn app_record(name: &str) -> String {
+    format!(r#"<?xml version="1.0" encoding="UTF-8"?><record>
+  <attribute id="0x0001"><sequence><uuid value="{}"/></sequence></attribute>
+  <attribute id="0x0004"><sequence><sequence><uuid value="0x0100"/></sequence><sequence><uuid value="0x0003"/><uint8 value="{:#04x}"/></sequence></sequence></attribute>
+  <attribute id="0x0005"><sequence><uuid value="0x1002"/></sequence></attribute>
+  <attribute id="0x0100"><text value="{name}"/></attribute>
+</record>"#, link::UUID, link::CHANNEL)
+}
+fn serve_app(from: std::fs::File, tx: Sender<BtEvent>) {
+    unsafe {
+        let f = from.as_raw_fd();
+        libc::fcntl(f, libc::F_SETFL, libc::fcntl(f, libc::F_GETFL) & !libc::O_NONBLOCK);
+        // the app says something every ten seconds, so silence means that it is gone
+        let t = libc::timeval { tv_sec: 30, tv_usec: 0 };
+        libc::setsockopt(f, libc::SOL_SOCKET, libc::SO_RCVTIMEO, (&t as *const libc::timeval).cast(), size_of::<libc::timeval>() as u32);
+    }
+    let Ok(to) = from.try_clone() else { return };
+    std::thread::Builder::new().name("app-link".into()).spawn(move || {
+        let t = tx.clone();
+        eprintln!("phone app: connected");
+        let end = link::run(std::io::BufReader::with_capacity(16 << 10, &from), to, hello(), move |m| { let _ = t.send(BtEvent::App(m.head, m.blob)); });
+        eprintln!("phone app: {}", end.err().map_or("gone".into(), |e| e.to_string()));
+        unsafe { libc::shutdown(from.as_raw_fd(), libc::SHUT_RDWR); }
+        if link::current().is_none() { let _ = tx.send(BtEvent::AppGone); }
+    }).ok();
+}
+/// Tests on one computer have no radio, so there the app is found at an address.
+#[cfg(feature = "shots")]
+pub fn app_over_tcp(at: String, tx: Sender<BtEvent>) {
+    std::thread::spawn(move || loop {
+        if link::current().is_none() { if let Ok(s) = std::net::TcpStream::connect(&at) { let _ = s.set_nodelay(true); serve_app(std::fs::File::from(std::os::fd::OwnedFd::from(s)), tx.clone()); std::thread::sleep(Duration::from_millis(500)); } }
+        std::thread::sleep(Duration::from_millis(300));
+    });
 }
 
 /// Tells phones we are a media controller. Deliberately says nothing about being a speaker, so a
@@ -198,6 +256,17 @@ impl Bt {
             o.insert("AutoConnect", false.into());
             pm.call::<_, _, ()>("RegisterProfile", &(ObjectPath::try_from(path)?, uuid, o))?;
         }
+        c.object_server().at("/thingrevived/app", AppDoor(tx.clone()))?;
+        let mut o: HashMap<&str, Value> = HashMap::new();
+        // BlueZ does not announce services that it doesn't know unless it is told how, and Android finds
+        // this one by its number
+        let record = app_record(name);
+        o.insert("ServiceRecord", record.as_str().into());
+        o.insert("Role", "server".into());
+        o.insert("Channel", link::CHANNEL.into());
+        o.insert("RequireAuthentication", true.into());
+        o.insert("RequireAuthorization", false.into());
+        pm.call::<_, _, ()>("RegisterProfile", &(ObjectPath::try_from("/thingrevived/app")?, link::UUID, o))?;
         if let Err(e) = self.remote.listen() { eprintln!("hid: {e}"); }
 
         *self.conn.lock().unwrap() = Some(c.clone());
@@ -217,12 +286,13 @@ impl Bt {
             }
             let s = list.first().map(|p| (p.connected, p.battery.filter(|_| p.connected)));
             if s != status { status = s; let (on, battery) = s.unwrap_or_default(); let _ = tx.send(BtEvent::Status(on, battery)); }
-            let now = net::tether_ip().is_some();
+            let wanted = TETHER.load(Ordering::Relaxed);
+            let now = wanted && net::tether_ip().is_some();
             if Some(now) != up { up = Some(now); let _ = tx.send(BtEvent::Tether(now)); wait = 1; }
             for p in &list {
                 let Ok(dev) = Proxy::new(&c, BLUEZ, p.path.as_str(), "org.bluez.Device1") else { continue };
                 if !dev.get_property::<bool>("Trusted").unwrap_or(true) { let _ = dev.set_property("Trusted", true); }
-                if !now {
+                if wanted && !now {
                     let n = Proxy::new(&c, BLUEZ, p.path.as_str(), "org.bluez.Network1")?;
                     if !n.get_property::<bool>("Connected").unwrap_or(false) {
                         match n.call::<_, _, String>("Connect", &("nap",)) {
@@ -242,7 +312,7 @@ impl Bt {
                     }
                 }
             }
-            std::thread::sleep(Duration::from_secs(if now || list.is_empty() { 1 } else { wait }));
+            std::thread::sleep(Duration::from_secs(if now || !wanted || list.is_empty() { 1 } else { wait }));
             wait = (wait * 2).min(8);
         }
     }

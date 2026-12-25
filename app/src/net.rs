@@ -1,4 +1,7 @@
-//! HTTPS with sane limits, and the local address of the tether.
+//! Getting things from the internet: through the phone app, or directly over a tether. Also the local
+//! address of the tether.
+use crate::link::{self, Trouble};
+use serde_json::Value;
 use std::io::Read;
 use std::net::Ipv4Addr;
 use std::sync::OnceLock;
@@ -25,8 +28,8 @@ pub fn agent() -> &'static Agent {
 /// Lets the image test point one service at a stand-in. Unset on a real device.
 pub fn base(var: &str, default: &str) -> String { std::env::var(var).unwrap_or_else(|_| default.into()) }
 
-pub fn get_bytes(url: &str, limit: usize) -> Result<Vec<u8>, String> {
-    let r = agent().get(url).call().map_err(|e| e.to_string())?;
+pub fn get_bytes_within(url: &str, limit: usize, secs: u64) -> Result<Vec<u8>, String> {
+    let r = agent().get(url).config().timeout_global(Some(Duration::from_secs(secs))).build().call().map_err(|e| e.to_string())?;
     if r.status() != 200 { return Err(format!("status {}", r.status().as_u16())); }
     let mut v = Vec::new();
     r.into_body().into_reader().take(limit as u64 + 1).read_to_end(&mut v).map_err(|e| e.to_string())?;
@@ -34,16 +37,22 @@ pub fn get_bytes(url: &str, limit: usize) -> Result<Vec<u8>, String> {
     Ok(v)
 }
 
-/// For answers that are only worth having soon.
-pub fn get_json_within(url: &str, secs: u64) -> Result<serde_json::Value, String> {
-    let r = agent().get(url).config().timeout_global(Some(Duration::from_secs(secs))).build().call().map_err(|e| e.to_string())?;
-    if r.status() != 200 { return Err(format!("status {}", r.status().as_u16())); }
-    serde_json::from_reader(r.into_body().into_reader().take(4 << 20)).map_err(|e| e.to_string())
+/// One of the things the phone app knows how to get, by name, with the address to ask when there is a
+/// tether and no app. Answers of the web keep their status, as in "status 404".
+pub struct Want<'a> { pub name: &'a str, pub with: Value, pub url: String, pub secs: u64 }
+impl Want<'_> {
+    pub fn bytes(self, limit: usize) -> Result<Vec<u8>, String> {
+        if let Some(l) = link::current() { return l.ask(self.name, self.with, self.secs + 4).map(|m| m.blob).map_err(plain); }
+        get_bytes_within(&self.url, limit, self.secs)
+    }
+    pub fn json(self) -> Result<Value, String> {
+        if let Some(l) = link::current() { return l.ask(self.name, self.with, self.secs + 4).map(|mut m| m.head["value"].take()).map_err(plain); }
+        serde_json::from_slice(&get_bytes_within(&self.url, 4 << 20, self.secs)?).map_err(|e| e.to_string())
+    }
 }
-
-pub fn get_json(url: &str) -> Result<serde_json::Value, String> {
-    serde_json::from_slice(&get_bytes(url, 4 << 20)?).map_err(|e| e.to_string())
-}
+fn plain(t: Trouble) -> String { match t { Trouble::Refused { code, .. } if code.starts_with("status ") => code, t => t.to_string() } }
+/// There is a way to ask.
+pub fn reachable() -> bool { link::current().is_some() || tether_ip().is_some() }
 
 pub fn encode(s: &str) -> String {
     s.bytes().map(|b| match b {

@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """A pretend phone: BlueZ as an ordinary Bluetooth host, in its own emulated machine.
 
-It pairs with the Car Thing image, shares internet over Bluetooth (NAP), plays a pretend song that
-it describes over AVRCP, and accepts the Car Thing as a Bluetooth remote. Everything it sees is
+It pairs with the Car Thing image, plays a pretend song that it describes over AVRCP, and accepts the
+Car Thing as a Bluetooth remote. It also shares internet over Bluetooth (NAP) or, with phone.app=1,
+stands in for a phone with the ThingRevived app and no tethering: it opens the app's channel and passes
+it to tests/phone's Harness, which runs the app's own code outside. Everything it sees is
 printed with a PHONE prefix for the test to read. It is not Android or iOS: those differ in detail.
 """
-import glob, os, struct, subprocess, threading, time, urllib.request
+import glob, os, socket, struct, subprocess, threading, time, urllib.request
 import dbus, dbus.mainloop.glib, dbus.service
 from gi.repository import GLib
 
@@ -100,11 +102,41 @@ def leases():
         time.sleep(1)
 
 
+APP = os.environ.get("APP") == "1"
+UUID = "7d1f7c3a-5e0b-4d57-9a39-6b1d2c0e8f42"
+class App(dbus.service.Object):
+    """The app's end of its channel. BlueZ looks its number up on the Car Thing, as Android does."""
+    open = False
+    @dbus.service.method("org.bluez.Profile1", in_signature="oha{sv}")
+    def NewConnection(self, dev, fd, props):
+        car = socket.socket(fileno=fd.take()); car.setblocking(True); say("app: channel open"); self.open = True
+        app = socket.create_connection(("10.0.2.2", 8190)); app.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1); app.settimeout(None)
+        count = [0]
+        def pipe(a, b, n):
+            try:
+                while d := a.recv(990 if a is car else 4096): b.sendall(d); count[0] += len(d) * n
+            except OSError: pass
+            for x in (a, b):
+                try: x.shutdown(socket.SHUT_RDWR)
+                except OSError: pass
+            if self.open: self.open = False; say(f"app: channel closed after {count[0] // 1024} KB")
+        threading.Thread(target=pipe, args=(car, app, 0), daemon=True).start(); threading.Thread(target=pipe, args=(app, car, 1), daemon=True).start()
+    @dbus.service.method("org.bluez.Profile1", in_signature="o")
+    def RequestDisconnection(self, dev): pass
+    @dbus.service.method("org.bluez.Profile1")
+    def Release(self): pass
+app = App(bus, "/app")
+def reach(path):
+    """What the app does while the Car Thing is near."""
+    if not app.open: iface(path, "org.bluez.Device1").ConnectProfile(UUID, reply_handler=lambda: None, error_handler=lambda e: say("app: not yet,", e.get_dbus_name().split(".")[-1]), timeout=30)
+    return True
+
 agent = Agent(bus, "/agent")
 am = iface("/org/bluez", "org.bluez.AgentManager1"); am.RegisterAgent("/agent", "DisplayYesNo"); am.RequestDefaultAgent("/agent")
 adapter = dbus.Interface(bus.get_object("org.bluez", A), "org.freedesktop.DBus.Properties")
 adapter.Set("org.bluez.Adapter1", "Alias", "Pretend phone"); adapter.Set("org.bluez.Adapter1", "Powered", True)
-iface(A, "org.bluez.NetworkServer1").Register("nap", "br0"); say("offers internet over Bluetooth")
+if APP: iface("/org/bluez", "org.bluez.ProfileManager1").RegisterProfile("/app", UUID, {"Name": "ThingRevived app", "Role": "client", "RequireAuthentication": True}); say("has the app, and no tethering")
+else: iface(A, "org.bluez.NetworkServer1").Register("nap", "br0"); say("offers internet over Bluetooth")
 player = Player()
 iface(A, "org.bluez.Media1").RegisterPlayer("/player", player.props()); say("offers a song")
 GLib.timeout_add(1000, lambda: (player.PropertiesChanged(player.N, {"Position": player.props()["Position"]}, []), True)[1])
@@ -120,10 +152,12 @@ def look():
         d = i.get("org.bluez.Device1")
         if d and d.get("Alias") == "ThingRevived":
             say(f"found ThingRevived, kind {int(d.get('Class', 0)):#08x}")
+            if d.get("Paired"): state["paired"] = True; say("still paired"); APP and (reach(path), GLib.timeout_add(4000, reach, path)); return False
             state["busy"] = True
             def good():
                 state["paired"] = True; say("paired")
                 dbus.Interface(bus.get_object("org.bluez", path), "org.freedesktop.DBus.Properties").Set("org.bluez.Device1", "Trusted", True)
+                if APP: reach(path); GLib.timeout_add(4000, reach, path)
             def bad(e): state["busy"] = False; say("pairing failed:", e)
             try: iface(A, "org.bluez.Adapter1").StopDiscovery()
             except dbus.DBusException: pass

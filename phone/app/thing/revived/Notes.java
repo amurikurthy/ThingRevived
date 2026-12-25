@@ -1,0 +1,221 @@
+package thing.revived;
+
+import android.Manifest;
+import android.app.ActivityOptions;
+import android.app.Notification;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.ComponentName;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.drawable.Drawable;
+import android.media.MediaMetadata;
+import android.media.session.MediaController;
+import android.media.session.MediaSessionManager;
+import android.media.session.PlaybackState;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.service.notification.NotificationListenerService;
+import android.service.notification.StatusBarNotification;
+import android.telecom.TelecomManager;
+import java.io.ByteArrayOutputStream;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import org.json.JSONException;
+import org.json.JSONObject;
+import thing.revived.core.Link;
+
+/**
+ * Notification access. It gives three things: the player that is on, calls, and the notifications of the
+ * apps that were chosen. What they say goes to the Car Thing and nowhere else, and is never written down.
+ */
+public final class Notes extends NotificationListenerService {
+    static volatile Notes now;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final Map<String, String> shown = new ConcurrentHashMap<>();
+    private final Map<String, StatusBarNotification> calls = new ConcurrentHashMap<>();
+    private volatile List<MediaController> players = new ArrayList<>();
+    private String told = "";
+    private final MediaSessionManager.OnActiveSessionsChangedListener sessions = this::players;
+
+    @Override public void onListenerConnected() {
+        now = this;
+        MediaSessionManager m = getSystemService(MediaSessionManager.class);
+        ComponentName me = new ComponentName(this, Notes.class);
+        try { m.addOnActiveSessionsChangedListener(sessions, me, main); players(m.getActiveSessions(me)); } catch (SecurityException e) { /* access was just taken away */ }
+        tellAll();
+        LinkService.start(this);
+        Hub.of(this).changed();
+    }
+    @Override public void onListenerDisconnected() {
+        now = null;
+        getSystemService(MediaSessionManager.class).removeOnActiveSessionsChangedListener(sessions);
+        for (MediaController c : players) c.unregisterCallback(watch);
+        Hub.of(this).changed();
+    }
+    /** For a Car Thing that has just connected. */
+    void tellAll() {
+        main.post(() -> {
+            told = "";
+            tellPlayer();
+            try { for (StatusBarNotification s : getActiveNotifications()) if (isCall(s.getNotification())) call(s); } catch (RuntimeException e) { /* not connected yet */ }
+        });
+    }
+
+    // ---- the player -----------------------------------------------------------------------
+
+    private final MediaController.Callback watch = new MediaController.Callback() {
+        @Override public void onMetadataChanged(MediaMetadata m) { soon(); }
+        @Override public void onPlaybackStateChanged(PlaybackState s) { soon(); }
+        @Override public void onSessionDestroyed() { soon(); }
+    };
+    private final Runnable tell = this::tellPlayer;
+    /** Players change several things at once. */
+    private void soon() { main.removeCallbacks(tell); main.postDelayed(tell, 60); }
+
+    private void players(List<MediaController> l) {
+        for (MediaController c : players) c.unregisterCallback(watch);
+        players = l == null ? new ArrayList<>() : new ArrayList<>(l);
+        for (MediaController c : players) c.registerCallback(watch, main);
+        soon();
+    }
+    private static boolean plays(MediaController c) { PlaybackState s = c.getPlaybackState(); return s != null && (s.getState() == PlaybackState.STATE_PLAYING || s.getState() == PlaybackState.STATE_BUFFERING); }
+    private static String title(MediaController c) { MediaMetadata m = c.getMetadata(); String t = m == null ? null : m.getString(MediaMetadata.METADATA_KEY_TITLE); return t == null ? "" : t; }
+    boolean anythingPlays() { return players.stream().anyMatch(Notes::plays); }
+    /** The one that plays, or else the one that did last. */
+    private MediaController current() {
+        for (MediaController c : players) if (plays(c) && !title(c).isEmpty()) return c;
+        for (MediaController c : players) if (!title(c).isEmpty()) return c;
+        return null;
+    }
+    private void tellPlayer() {
+        MediaController c = current();
+        try {
+            JSONObject o = new JSONObject().put("news", "playing");
+            if (c != null) {
+                MediaMetadata m = c.getMetadata(); PlaybackState s = c.getPlaybackState();
+                String artist = m.getString(MediaMetadata.METADATA_KEY_ARTIST), album = m.getString(MediaMetadata.METADATA_KEY_ALBUM);
+                if (artist == null) artist = m.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST);
+                long at = s == null ? 0 : Math.max(0, s.getPosition());
+                if (plays(c) && s.getLastPositionUpdateTime() > 0) at += (long) ((SystemClock.elapsedRealtime() - s.getLastPositionUpdateTime()) * s.getPlaybackSpeed());
+                o.put("app", name(c.getPackageName())).put("title", title(c)).put("artist", artist == null ? "" : artist).put("album", album == null ? "" : album)
+                    .put("length", Math.max(0, m.getLong(MediaMetadata.METADATA_KEY_DURATION))).put("on", plays(c)).put("seek", s != null && (s.getActions() & PlaybackState.ACTION_SEEK_TO) != 0);
+                String same = o + " " + (at / 1500 - (plays(c) ? SystemClock.elapsedRealtime() / 1500 : 0));
+                if (same.equals(told)) return;
+                told = same;
+                o.put("at", at);
+            } else { if (told.equals("none")) return; told = "none"; }
+            Hub.of(this).tell(o);
+        } catch (JSONException e) { throw new AssertionError(e); }
+    }
+    Bitmap cover(String title) {
+        for (MediaController c : players) if (title(c).equals(title)) {
+            MediaMetadata m = c.getMetadata();
+            for (String k : new String[] { MediaMetadata.METADATA_KEY_ALBUM_ART, MediaMetadata.METADATA_KEY_ART, MediaMetadata.METADATA_KEY_DISPLAY_ICON }) { Bitmap b = m == null ? null : m.getBitmap(k); if (b != null) return b.getConfig() == Bitmap.Config.HARDWARE ? b.copy(Bitmap.Config.ARGB_8888, false) : b; }
+        }
+        return null;
+    }
+    /** `app` picks the player; without it, the current one is meant. */
+    boolean control(String app, String what, long ms) {
+        MediaController c = null;
+        if (app == null) c = current(); else for (MediaController x : players) if (x.getPackageName().equals(app) && x.getPlaybackState() != null) { c = x; break; }
+        if (c == null) return false;
+        // Spotify playing on a speaker is a player here too, but then its own service has to be asked
+        if (app != null && c.getPlaybackInfo().getPlaybackType() != MediaController.PlaybackInfo.PLAYBACK_TYPE_LOCAL) return false;
+        MediaController.TransportControls t = c.getTransportControls();
+        switch (what) {
+            case "play": t.play(); break;
+            case "pause": t.pause(); break;
+            case "next": t.skipToNext(); break;
+            case "previous": t.skipToPrevious(); break;
+            case "seek": t.seekTo(ms); break;
+            default: return false;
+        }
+        return true;
+    }
+
+    // ---- notifications --------------------------------------------------------------------
+
+    @Override public void onNotificationPosted(StatusBarNotification s, RankingMap map) {
+        Notification n = s.getNotification();
+        if (isCall(n)) { call(s); return; }
+        Hub h = Hub.of(this);
+        if (h.link == null || s.getPackageName().equals(getPackageName()) || !h.apps().contains(s.getPackageName())) return;
+        if (s.isOngoing() || (n.flags & (Notification.FLAG_GROUP_SUMMARY | Notification.FLAG_LOCAL_ONLY)) != 0 || n.extras.containsKey(Notification.EXTRA_MEDIA_SESSION)) return;
+        Ranking r = new Ranking();
+        // what the phone itself would keep quiet about, such as in Do Not Disturb, stays quiet here too
+        if (map != null && map.getRanking(s.getKey(), r) && (r.getImportance() < NotificationManager.IMPORTANCE_DEFAULT || !r.matchesInterruptionFilter() || r.isSuspended())) return;
+        String title = text(n.extras, Notification.EXTRA_TITLE), text = text(n.extras, Notification.EXTRA_TEXT);
+        if (title.isEmpty() && text.isEmpty()) return;
+        String same = title + "\n" + text;
+        if (same.equals(shown.put(s.getKey(), same))) return;
+        if (h.flag("hide_text", false)) text = "";
+        try {
+            JSONObject o = new JSONObject().put("news", "note").put("key", s.getKey()).put("app", name(s.getPackageName())).put("title", title.isEmpty() ? name(s.getPackageName()) : cut(title, 60)).put("text", cut(text, 120));
+            h.tell(new Link.Message(o, icon(s.getPackageName())));
+        } catch (JSONException e) { throw new AssertionError(e); }
+    }
+    @Override public void onNotificationRemoved(StatusBarNotification s) {
+        try {
+            if (calls.remove(s.getKey()) != null) Hub.of(this).tell(new JSONObject().put("news", "call.gone").put("key", s.getKey()));
+            else if (shown.remove(s.getKey()) != null) Hub.of(this).tell(new JSONObject().put("news", "note.gone").put("key", s.getKey()));
+        } catch (JSONException e) { throw new AssertionError(e); }
+    }
+    private static String text(Bundle b, String k) { CharSequence c = b.getCharSequence(k); return c == null ? "" : c.toString().trim(); }
+    private static String cut(String s, int n) { s = s.replaceAll("\\s+", " "); return s.codePointCount(0, s.length()) <= n ? s : s.substring(0, s.offsetByCodePoints(0, n)) + "…"; }
+    private String name(String pkg) { try { return getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(pkg, 0)).toString(); } catch (android.content.pm.PackageManager.NameNotFoundException e) { return ""; } }
+    private byte[] icon(String pkg) {
+        try {
+            Drawable d = getPackageManager().getApplicationIcon(pkg);
+            Bitmap b = Bitmap.createBitmap(45, 45, Bitmap.Config.ARGB_8888);
+            d.setBounds(0, 0, 45, 45);
+            d.draw(new Canvas(b));
+            ByteArrayOutputStream o = new ByteArrayOutputStream();
+            b.compress(Bitmap.CompressFormat.PNG, 100, o);
+            return o.toByteArray();
+        } catch (android.content.pm.PackageManager.NameNotFoundException e) { return Link.Message.NONE; }
+    }
+
+    // ---- calls ----------------------------------------------------------------------------
+
+    private static boolean isCall(Notification n) { return Notification.CATEGORY_CALL.equals(n.category) && (n.extras.containsKey(Notification.EXTRA_CALL_TYPE) || n.fullScreenIntent != null || (n.flags & Notification.FLAG_ONGOING_EVENT) != 0); }
+    private void call(StatusBarNotification s) {
+        Notification n = s.getNotification();
+        int type = n.extras.getInt(Notification.EXTRA_CALL_TYPE, n.fullScreenIntent != null ? Notification.CallStyle.CALL_TYPE_INCOMING : Notification.CallStyle.CALL_TYPE_ONGOING);
+        boolean running = type == Notification.CallStyle.CALL_TYPE_ONGOING;
+        Hub h = Hub.of(this);
+        if (!h.flag("calls", true)) return;
+        calls.put(s.getKey(), s);
+        String who = text(n.extras, Notification.EXTRA_TITLE);
+        android.app.Person p = n.extras.getParcelable(Notification.EXTRA_CALL_PERSON, android.app.Person.class);
+        if (p != null && p.getName() != null) who = p.getName().toString();
+        try { h.tell(new JSONObject().put("news", "call").put("key", s.getKey()).put("app", name(s.getPackageName())).put("name", who.isEmpty() ? "Unknown caller" : cut(who, 40)).put("running", running)); } catch (JSONException e) { throw new AssertionError(e); }
+    }
+    /** `what` is answer, decline or end. */
+    boolean call(String key, String what) {
+        StatusBarNotification s = calls.get(key);
+        if (s == null) return false;
+        TelecomManager t = getSystemService(TelecomManager.class);
+        boolean answer = what.equals("answer");
+        // for the phone's own calls
+        if (t != null && s.getPackageName().equals(t.getDefaultDialerPackage()) && Hub.of(this).may(Manifest.permission.ANSWER_PHONE_CALLS)) {
+            try { if (answer) { t.acceptRingingCall(); return true; } if (t.endCall()) return true; } catch (RuntimeException e) { /* then as below */ }
+        }
+        // for the calls of other apps: the button on the notification
+        Bundle x = s.getNotification().extras;
+        String k = answer ? Notification.EXTRA_ANSWER_INTENT : what.equals("end") ? Notification.EXTRA_HANG_UP_INTENT : Notification.EXTRA_DECLINE_INTENT;
+        PendingIntent i = x.getParcelable(k, PendingIntent.class);
+        if (i == null) return false;
+        try {
+            // from Android 14 on, answering in another app has to be allowed to open that app
+            Bundle o = Build.VERSION.SDK_INT < 34 ? null : ActivityOptions.makeBasic().setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED).toBundle();
+            i.send(this, 0, null, null, null, null, o);
+            return true;
+        } catch (PendingIntent.CanceledException e) { return false; }
+    }
+}

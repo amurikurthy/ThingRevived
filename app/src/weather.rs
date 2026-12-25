@@ -25,8 +25,10 @@ pub fn fetch(p: &Place, fahrenheit: bool) -> Result<(Weather, String), String> {
     let base = net::base("THINGREVIVED_METEO", "https://api.open-meteo.com");
     let unit = if fahrenheit { "temperature_unit=fahrenheit&wind_speed_unit=mph" } else { "temperature_unit=celsius&wind_speed_unit=kmh" };
     // two decimals is about a kilometre: enough for weather, not an address
-    let v = net::get_json(&format!("{base}/v1/forecast?latitude={:.2}&longitude={:.2}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day\
-        &hourly=temperature_2m,weather_code,is_day,precipitation_probability&forecast_hours=9&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=6&timezone=auto&{unit}", p.lat, p.lon))?;
+    let url = format!("{base}/v1/forecast?latitude={:.2}&longitude={:.2}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day\
+        &hourly=temperature_2m,weather_code,is_day,precipitation_probability&forecast_hours=9&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=6&timezone=auto&{unit}", p.lat, p.lon);
+    let with = serde_json::json!({ "lat": format!("{:.2}", p.lat), "lon": format!("{:.2}", p.lon), "fahrenheit": fahrenheit });
+    let v = net::Want { name: "weather", with, url, secs: 20 }.json()?;
     Ok((read(&v).ok_or("no temperature")?, v["timezone"].as_str().unwrap_or("").into()))
 }
 fn read(v: &serde_json::Value) -> Option<Weather> {
@@ -51,7 +53,7 @@ fn read(v: &serde_json::Value) -> Option<Weather> {
 
 pub fn find(name: &str) -> Result<Vec<Place>, String> {
     let base = net::base("THINGREVIVED_GEO", "https://geocoding-api.open-meteo.com");
-    let v = net::get_json(&format!("{base}/v1/search?count=8&name={}", net::encode(name)))?;
+    let v = net::Want { name: "town", with: serde_json::json!({ "name": name }), url: format!("{base}/v1/search?count=8&name={}", net::encode(name)), secs: 12 }.json()?;
     Ok(v["results"].as_array().into_iter().flatten().filter_map(|r| {
         let region = r["admin1"].as_str().or(r["country"].as_str()).unwrap_or("");
         Some(Place { name: format!("{}, {region}", r["name"].as_str()?), lat: r["latitude"].as_f64()?, lon: r["longitude"].as_f64()? })

@@ -105,11 +105,12 @@ pub fn fetch(s: &Song, wanted: &dyn Fn() -> bool) -> Result<Option<Lyrics>, Stri
     let secs = i64::from(s.duration_ms / 1000);
     // the search answers from what the database holds; the exact question can take it many seconds,
     // because it may go and look elsewhere, so that one is asked last
-    let urls = [format!("{base}/api/search?{q}"), format!("{base}/api/get?{q}&album_name={}&duration={secs}", net::encode(&s.album))];
+    let with = serde_json::json!({ "title": title, "artist": first_artist, "album": s.album, "secs": secs });
+    let places = [("lyrics.search", format!("{base}/api/search?{q}"), 8), ("lyrics.get", format!("{base}/api/get?{q}&album_name={}&duration={secs}", net::encode(&s.album)), 15)];
     let (mut best, mut trouble) = (None, None);
-    for (url, wait) in urls.iter().zip([8, 15]) {
+    for (name, url, secs_to_wait) in places {
         if !wanted() { return Err("another song is on".into()); }
-        let answer = match net::get_json_within(url, wait) { Ok(v) => v, Err(e) if e == "status 404" => continue, Err(e) => { trouble = Some(e); continue; } };
+        let answer = match (net::Want { name, with: with.clone(), url, secs: secs_to_wait }).json() { Ok(v) => v, Err(e) if e == "status 404" => continue, Err(e) => { trouble = Some(e); continue; } };
         // the same recording has the same length: within three seconds, closest first
         let mut hits: Vec<(i64, &Value)> = answer.as_array().map_or(std::slice::from_ref(&answer), |a| a).iter()
             .filter(|v| fits(s, v)).map(|v| ((v["duration"].as_f64().unwrap_or(0.0) as i64 - secs).abs(), v)).filter(|(d, _)| *d <= 3 || secs == 0).collect();

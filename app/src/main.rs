@@ -7,6 +7,7 @@ mod device;
 mod input;
 #[cfg(target_arch = "aarch64")]
 mod kms;
+mod link;
 mod lyrics;
 mod models;
 mod net;

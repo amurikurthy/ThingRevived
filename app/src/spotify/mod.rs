@@ -1,9 +1,10 @@
 //! Spotify Web API client. Only endpoints open to a personal-tier app are used.
 pub mod auth;
 
+use crate::link::{self, Trouble};
 use crate::net;
 use auth::{Access, Link, TokenError};
-use serde::{Deserialize, Serialize};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
@@ -26,21 +27,25 @@ pub type Res<T> = Result<T, Error>;
 
 /// Anything with a cover that can be opened or played.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Item { pub uri: String, pub title: String, pub sub: String, pub art: String, pub art_small: String }
 impl Item {
     pub fn kind(&self) -> &str { self.uri.split(':').nth(1).unwrap_or("") }
     pub fn id(&self) -> &str { self.uri.rsplit(':').next().unwrap_or("") }
 }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Song { pub uri: String, pub title: String, pub artist: String, pub album: String, pub ms: u32, pub art: String, pub art_small: String }
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Playback {
     pub song: Option<Song>, pub playing: bool, pub progress: u32, pub shuffle: bool, pub repeat: String,
     pub device: Option<Device>, pub context: String,
 }
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Device { pub id: String, pub name: String, pub kind: String, pub active: bool, pub volume: i32, pub can_volume: bool }
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Deserialize)]
 pub struct Paged<T> { pub items: Vec<T>, pub total: usize, pub next: Option<String> }
 
 fn s(v: &Value) -> String { v.as_str().unwrap_or("").to_string() }
@@ -84,17 +89,31 @@ pub fn playback(v: &Value) -> Playback {
     }
 }
 
-struct Session { link: Link, access: Option<Access>, hold_until: Option<Instant> }
+/// The phone app does the asking when it is there. It answers in the shapes above.
+fn phone<T: DeserializeOwned>(what: &str, with: Value) -> Option<Res<T>> {
+    let l = link::current()?;
+    Some(match l.ask(what, with, 24) {
+        Ok(mut m) => serde_json::from_value(m.head["value"].take()).map_err(|e| Error::Other(format!("{what}: {e}"))),
+        Err(Trouble::Refused { code, wait, text }) => Err(match code.as_str() { "unlinked" => Error::Unlinked, "nodevice" => Error::NoDevice, "forbidden" => Error::Forbidden, "missing" => Error::Missing, "busy" => Error::Busy(wait), _ => Error::Other(if text.is_empty() { code } else { text }) }),
+        Err(t) => Err(Error::Other(t.to_string())),
+    })
+}
+macro_rules! phone { ($what:expr) => { phone!($what, json!({})) }; ($what:expr, $with:expr) => { if let Some(r) = phone($what, $with) { return r; } }; }
+
+struct Session { by_phone: bool, link: Link, access: Option<Access>, hold_until: Option<Instant> }
 
 #[derive(Clone)]
 pub struct Spotify(Arc<Mutex<Session>>);
 
 impl Spotify {
-    pub fn new(link: Link) -> Self { Self(Arc::new(Mutex::new(Session { link, access: None, hold_until: None }))) }
-    pub fn linked(&self) -> bool { self.0.lock().unwrap().link.linked() }
+    pub fn new(link: Link, by_phone: bool) -> Self { Self(Arc::new(Mutex::new(Session { by_phone, link, access: None, hold_until: None }))) }
+    /// Linked in the phone app, or here. While the app is there, only what it says counts.
+    pub fn linked(&self) -> bool { let g = self.0.lock().unwrap(); g.by_phone || (link::current().is_none() && g.link.linked()) }
+    pub fn by_phone(&self) -> bool { self.0.lock().unwrap().by_phone }
+    pub fn set_by_phone(&self, on: bool) { self.0.lock().unwrap().by_phone = on; }
     pub fn link(&self) -> Link { self.0.lock().unwrap().link.clone() }
     pub fn set_link(&self, l: Link) { let mut g = self.0.lock().unwrap(); g.link = l; g.access = None; g.hold_until = None; }
-    pub fn unlink(&self) { let mut g = self.0.lock().unwrap(); g.link.refresh.clear(); g.access = None; g.link.write(); }
+    pub fn unlink(&self) { if let Some(l) = link::current() { l.tell(json!({ "news": "unlink" })); } let mut g = self.0.lock().unwrap(); g.by_phone = false; g.link.refresh.clear(); g.access = None; g.link.write(); }
 
     fn token(&self) -> Res<String> {
         let mut g = self.0.lock().unwrap();
@@ -148,21 +167,21 @@ impl Spotify {
     fn get(&self, p: &str) -> Res<Value> { self.call("GET", p, None) }
 
     // --- now playing ---
-    pub fn now(&self) -> Res<Playback> { let v = self.get("/me/player?additional_types=track,episode")?; Ok(if v.is_null() { Playback::default() } else { playback(&v) }) }
-    pub fn devices(&self) -> Res<Vec<Device>> { Ok(self.get("/me/player/devices")?["devices"].as_array().into_iter().flatten().filter_map(device).filter(|d| !d.id.is_empty()).collect()) }
-    pub fn queue(&self) -> Res<Vec<Song>> { Ok(self.get("/me/player/queue")?["queue"].as_array().into_iter().flatten().filter_map(song).collect()) }
-    pub fn pause(&self) -> Res<()> { self.call("PUT", "/me/player/pause", None).map(drop) }
-    pub fn resume(&self) -> Res<()> { self.call("PUT", "/me/player/play", None).map(drop) }
-    pub fn next(&self) -> Res<()> { self.call("POST", "/me/player/next", None).map(drop) }
-    pub fn previous(&self) -> Res<()> { self.call("POST", "/me/player/previous", None).map(drop) }
-    pub fn seek(&self, ms: u32) -> Res<()> { self.call("PUT", &format!("/me/player/seek?position_ms={ms}"), None).map(drop) }
-    pub fn shuffle(&self, on: bool) -> Res<()> { self.call("PUT", &format!("/me/player/shuffle?state={on}"), None).map(drop) }
-    pub fn repeat(&self, m: &str) -> Res<()> { self.call("PUT", &format!("/me/player/repeat?state={m}"), None).map(drop) }
-    pub fn volume(&self, v: i32) -> Res<()> { self.call("PUT", &format!("/me/player/volume?volume_percent={}", v.clamp(0, 100)), None).map(drop) }
-    pub fn transfer(&self, id: &str, play: bool) -> Res<()> { self.call("PUT", "/me/player", Some(json!({"device_ids": [id], "play": play}))).map(drop) }
+    pub fn now(&self) -> Res<Playback> { phone!("now"); let v = self.get("/me/player?additional_types=track,episode")?; Ok(if v.is_null() { Playback::default() } else { playback(&v) }) }
+    pub fn devices(&self) -> Res<Vec<Device>> { phone!("devices"); Ok(self.get("/me/player/devices")?["devices"].as_array().into_iter().flatten().filter_map(device).filter(|d| !d.id.is_empty()).collect()) }
+    pub fn queue(&self) -> Res<Vec<Song>> { phone!("queue"); Ok(self.get("/me/player/queue")?["queue"].as_array().into_iter().flatten().filter_map(song).collect()) }
+    pub fn pause(&self) -> Res<()> { phone!("pause"); self.call("PUT", "/me/player/pause", None).map(drop) }
+    pub fn resume(&self) -> Res<()> { phone!("resume"); self.call("PUT", "/me/player/play", None).map(drop) }
+    pub fn next(&self) -> Res<()> { phone!("next"); self.call("POST", "/me/player/next", None).map(drop) }
+    pub fn previous(&self) -> Res<()> { phone!("previous"); self.call("POST", "/me/player/previous", None).map(drop) }
+    pub fn seek(&self, ms: u32) -> Res<()> { phone!("seek", json!({ "ms": ms })); self.call("PUT", &format!("/me/player/seek?position_ms={ms}"), None).map(drop) }
+    pub fn shuffle(&self, on: bool) -> Res<()> { phone!("shuffle", json!({ "on": on })); self.call("PUT", &format!("/me/player/shuffle?state={on}"), None).map(drop) }
+    pub fn repeat(&self, m: &str) -> Res<()> { phone!("repeat", json!({ "mode": m })); self.call("PUT", &format!("/me/player/repeat?state={m}"), None).map(drop) }
+    pub fn volume(&self, v: i32) -> Res<()> { phone!("volume", json!({ "to": v })); self.call("PUT", &format!("/me/player/volume?volume_percent={}", v.clamp(0, 100)), None).map(drop) }
+    pub fn transfer(&self, id: &str, play: bool) -> Res<()> { phone!("transfer", json!({ "id": id, "play": play })); self.call("PUT", "/me/player", Some(json!({"device_ids": [id], "play": play}))).map(drop) }
 
     /// Plays on the active device, or wakes `fallback` when nothing is active.
-    pub fn play(&self, body: Value, fallback: &str) -> Res<()> {
+    pub fn play(&self, body: Value, fallback: &str) -> Res<()> { phone!("play", json!({ "body": body, "device": fallback }));
         match self.call("PUT", "/me/player/play", Some(body.clone())) {
             Err(Error::NoDevice) if !fallback.is_empty() => self.call("PUT", &format!("/me/player/play?device_id={}", net::encode(fallback)), Some(body)).map(drop),
             r => r.map(drop),
@@ -170,8 +189,8 @@ impl Spotify {
     }
 
     // --- library ---
-    pub fn save(&self, uri: &str, on: bool) -> Res<()> { self.call(if on { "PUT" } else { "DELETE" }, &format!("/me/library?uris={}", net::encode(uri)), None).map(drop) }
-    pub fn saved(&self, uri: &str) -> Res<bool> { Ok(self.get(&format!("/me/library/contains?uris={}", net::encode(uri)))?[0] == true) }
+    pub fn save(&self, uri: &str, on: bool) -> Res<()> { phone!("save", json!({ "uri": uri, "on": on })); self.call(if on { "PUT" } else { "DELETE" }, &format!("/me/library?uris={}", net::encode(uri)), None).map(drop) }
+    pub fn saved(&self, uri: &str) -> Res<bool> { phone!("saved", json!({ "uri": uri })); Ok(self.get(&format!("/me/library/contains?uris={}", net::encode(uri)))?[0] == true) }
 
     fn paged<T>(v: &Value, f: impl Fn(&Value) -> Option<T>) -> Paged<T> {
         Paged { items: v["items"].as_array().into_iter().flatten().filter_map(f).collect(), total: v["total"].as_u64().unwrap_or(0) as usize, next: v["next"].as_str().map(String::from) }
@@ -181,15 +200,15 @@ impl Spotify {
         let base = net::base("THINGREVIVED_API", "https://api.spotify.com/v1");
         self.get(match next { Some(n) if n.starts_with(&base) => &n[base.len()..], _ => first })
     }
-    pub fn playlists(&self, next: Option<&str>) -> Res<Paged<Item>> { Ok(Self::paged(&self.at("/me/playlists?limit=50", next)?, item)) }
-    pub fn albums(&self, next: Option<&str>) -> Res<Paged<Item>> { Ok(Self::paged(&self.at("/me/albums?limit=50", next)?, |x| item(&x["album"]))) }
-    pub fn artists(&self, next: Option<&str>) -> Res<Paged<Item>> { Ok(Self::paged(&self.at("/me/following?type=artist&limit=50", next)?["artists"], item)) }
-    pub fn liked(&self, next: Option<&str>) -> Res<Paged<Song>> { Ok(Self::paged(&self.at("/me/tracks?limit=50", next)?, |x| song(&x["track"]))) }
-    pub fn top_artists(&self) -> Res<Vec<Item>> { Ok(Self::paged(&self.get("/me/top/artists?limit=20&time_range=short_term")?, item).items) }
-    pub fn artist_albums(&self, id: &str) -> Res<Vec<Item>> { Ok(Self::paged(&self.get(&format!("/artists/{id}/albums?include_groups=album,single&limit=10"))?, item).items) }
+    pub fn playlists(&self, next: Option<&str>) -> Res<Paged<Item>> { phone!("library.playlists", json!({ "next": next })); Ok(Self::paged(&self.at("/me/playlists?limit=50", next)?, item)) }
+    pub fn albums(&self, next: Option<&str>) -> Res<Paged<Item>> { phone!("library.albums", json!({ "next": next })); Ok(Self::paged(&self.at("/me/albums?limit=50", next)?, |x| item(&x["album"]))) }
+    pub fn artists(&self, next: Option<&str>) -> Res<Paged<Item>> { phone!("library.artists", json!({ "next": next })); Ok(Self::paged(&self.at("/me/following?type=artist&limit=50", next)?["artists"], item)) }
+    pub fn liked(&self, next: Option<&str>) -> Res<Paged<Song>> { phone!("library.liked", json!({ "next": next })); Ok(Self::paged(&self.at("/me/tracks?limit=50", next)?, |x| song(&x["track"]))) }
+    pub fn top_artists(&self) -> Res<Vec<Item>> { phone!("library.top"); Ok(Self::paged(&self.get("/me/top/artists?limit=20&time_range=short_term")?, item).items) }
+    pub fn artist_albums(&self, id: &str) -> Res<Vec<Item>> { phone!("artist.albums", json!({ "id": id })); Ok(Self::paged(&self.get(&format!("/artists/{id}/albums?include_groups=album,single&limit=10"))?, item).items) }
 
     /// What was playing lately, as things you can press: the playlist or album, else the song's album.
-    pub fn recent(&self) -> Res<Vec<Item>> {
+    pub fn recent(&self) -> Res<Vec<Item>> { phone!("library.recent");
         let v = self.get("/me/player/recently-played?limit=50")?;
         let mut out: Vec<Item> = Vec::new();
         for x in v["items"].as_array().into_iter().flatten() {
@@ -207,12 +226,12 @@ impl Spotify {
         Ok(out)
     }
 
-    pub fn open(&self, uri: &str) -> Res<Item> {
+    pub fn open(&self, uri: &str) -> Res<Item> { phone!("open", json!({ "uri": uri }));
         let mut p = uri.split(':').skip(1);
         let (kind, id) = (p.next().unwrap_or(""), p.next().unwrap_or(""));
         item(&self.get(&format!("/{kind}s/{id}"))?).ok_or(Error::Missing)
     }
-    pub fn songs(&self, of: &Item, next: Option<&str>) -> Res<Paged<Song>> {
+    pub fn songs(&self, of: &Item, next: Option<&str>) -> Res<Paged<Song>> { phone!("songs", json!({ "of": of, "next": next }));
         let id = of.id();
         match of.kind() {
             "album" => {
@@ -223,7 +242,7 @@ impl Spotify {
             _ => Err(Error::Missing),
         }
     }
-    pub fn search(&self, q: &str) -> Res<Vec<Item>> {
+    pub fn search(&self, q: &str) -> Res<Vec<Item>> { phone!("search", json!({ "query": q }));
         let v = self.get(&format!("/search?type=track,album,artist,playlist&limit=6&best_match=true&q={}", net::encode(q)))?;
         let mut out: Vec<Item> = v["best_match"]["items"].as_array().into_iter().flatten().filter_map(item).collect();
         // interleave, so every kind is near the front

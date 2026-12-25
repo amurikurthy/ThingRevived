@@ -9,3 +9,8 @@ superbird-boot.bin
 client-id.txt
 *.local.*
 token*.json
+# the phone app and the key it is signed with
+*.apk
+*.pk8
+*.pem
+*.jks

@@ -1,7 +1,7 @@
 import { App, Theme, Icon, Icons, IconButton, Pill, Page, Sheet, SetupStep, Card, Shelf, Row, Track, Device, Setting, Day, Hour } from "common.slint";
 import { HomeView, LibraryView, DetailView, SearchView, WeatherView, SettingsView, Keyboard } from "browse.slint";
 import { PlayerView, MiniPlayer, Sheets, Saver } from "player.slint";
-export { App, Page, Sheet, SetupStep, Card, Shelf, Row, Track, Device, Setting, Day, Hour }
+export { App, Theme, Page, Sheet, SetupStep, Card, Shelf, Row, Track, Device, Setting, Day, Hour }
 
 component RailButton inherits Rectangle {
   in property <image> icon; in property <bool> on; callback clicked;
@@ -26,12 +26,12 @@ component Setup inherits Rectangle {
   Text { x: 28px; y: 16px; text: "ThingRevived"; font-size: 18px; font-weight: 700; color: Theme.accent; }
   if App.step == SetupStep.bluetooth: Rectangle {
     Text { x: 28px; y: 44px; width: 540px; text: "Connect your phone"; font-size: 36px; font-weight: 700; color: Theme.text; }
-    for line[i] in ["Turn on Bluetooth tethering on your phone", "In its Bluetooth settings, pair " + App.setup-name, "Check that both screens show the same code"]: Rectangle {
+    for line[i] in ["Install the ThingRevived app on your phone", "Open it and tap Connect to Car Thing", "Check that both screens show the same code"]: Rectangle {
       x: 28px; y: 104px + i * 50px; width: 560px; height: 42px;
       Rectangle { x: 0px; width: 36px; height: 36px; border-radius: 18px; background: Theme.raised2; Text { text: i + 1; font-size: 19px; font-weight: 700; color: Theme.text; } }
       Text { x: 50px; text: line; font-size: 21px; color: Theme.text; vertical-alignment: center; }
     }
-    Text { x: 28px; y: 266px; width: 580px; wrap: word-wrap; text: "Android: Settings, Hotspot and tethering, Bluetooth tethering.\niPhone: Settings, Personal Hotspot, Allow Others to Join."; font-size: 17px; color: Theme.dim; }
+    Text { x: 28px; y: 266px; width: 580px; wrap: word-wrap; text: "The app is for Android. Without it, pair " + App.setup-name + " in your phone's Bluetooth settings to see and control what's playing."; font-size: 17px; color: Theme.dim; }
     Text { x: 28px; y: 338px; width: 580px; text: App.setup-note; font-size: 18px; color: Theme.accent; overflow: elide; }
   }
   if App.step == SetupStep.confirm: Rectangle {
@@ -41,11 +41,18 @@ component Setup inherits Rectangle {
     HorizontalLayout { x: 28px; y: 276px; height: 60px; spacing: 14px; Pill { height: 60px; width: 190px; primary: true; text: "Codes match"; clicked => { App.confirm-pin(true); } } Pill { height: 60px; width: 150px; text: "Cancel"; clicked => { App.confirm-pin(false); } } }
   }
   if App.step == SetupStep.connecting: Rectangle {
-    Text { x: 28px; y: 110px; width: 540px; text: "Connecting"; font-size: 38px; font-weight: 700; color: Theme.text; }
-    Text { x: 28px; y: 168px; width: 540px; wrap: word-wrap; text: App.setup-note; font-size: 21px; color: Theme.dim; }
-    Pill { x: 28px; y: 276px; width: 230px; text: "Pair another phone"; clicked => { App.show-bluetooth(); } }
+    Text { x: 28px; y: 90px; width: 540px; text: "Almost there"; font-size: 38px; font-weight: 700; color: Theme.text; }
+    Text { x: 28px; y: 150px; width: 540px; wrap: word-wrap; text: App.setup-note; font-size: 21px; color: Theme.dim; }
+    HorizontalLayout { x: 28px; y: 276px; height: 48px; spacing: 14px; Pill { width: 220px; text: "Just use Bluetooth"; clicked => { App.skip-link(); } } Pill { width: 220px; text: "Pair another phone"; clicked => { App.show-bluetooth(); } } }
   }
-  if App.step == SetupStep.link || App.step == SetupStep.linking: Rectangle {
+  // with the phone app, Spotify is linked there
+  if App.step == SetupStep.link && App.setup-url == "": Rectangle {
+    Text { x: 28px; y: 50px; width: 540px; text: "Link Spotify on your phone"; font-size: 36px; font-weight: 700; color: Theme.text; }
+    Text { x: 28px; y: 108px; width: 540px; wrap: word-wrap; text: "In the ThingRevived app, tap Link Spotify, then Agree. This screen goes on by itself."; font-size: 21px; color: Theme.text; }
+    Text { x: 28px; y: 196px; width: 540px; text: App.setup-note; font-size: 18px; color: Theme.accent; }
+    Pill { x: 28px; y: 276px; width: 220px; text: "Just use Bluetooth"; clicked => { App.skip-link(); } }
+  }
+  if (App.step == SetupStep.link && App.setup-url != "") || App.step == SetupStep.linking: Rectangle {
     Rectangle { x: 326px; y: 60px; width: 264px; height: 264px; border-radius: 18px; background: #ffffff; Image { x: 24px; y: 24px; width: 216px; height: 216px; source: App.qr; image-rendering: pixelated; } }
     Text { x: 28px; y: 50px; width: 290px; wrap: word-wrap; text: App.step == SetupStep.linking ? "Finishing" : "Link Spotify"; font-size: 36px; font-weight: 700; color: Theme.text; }
     Text { x: 28px; y: 102px; width: 280px; wrap: word-wrap; text: "Scan this with your phone, then tap Agree in Spotify."; font-size: 21px; color: Theme.text; }
@@ -58,7 +65,7 @@ component Setup inherits Rectangle {
 component Tile inherits Rectangle {
   in property <int> index; in property <image> icon; in property <string> name; in property <string> value; in property <bool> on;
   height: 70px; border-radius: 16px;
-  background: t.pressed ? #ffffff33 : (root.on ? #ffb45440 : Theme.raised2);
+  background: t.pressed ? #ffffff33 : (root.on ? Theme.accent.with-alpha(0.25) : Theme.raised2);
   border-width: App.knob-mode && App.quick-sel == root.index ? 3px : 0px; border-color: Theme.accent;
   animate background { duration: Theme.quick; }
   Icon { x: 14px; size: 28px; tone: root.on || (App.quick-edit && App.quick-sel == root.index) ? Theme.accent : Theme.text; source: root.icon; }
@@ -88,7 +95,7 @@ component Quick inherits Rectangle {
   Tile { index: 1; x: 16px; y: 118px; width: 180px; icon: @image-url("icons/sun.svg"); name: "Auto bright"; value: App.auto-bright ? "On" : "Off"; on: App.auto-bright; }
   Tile { index: 2; x: 203px; y: 118px; width: 180px; icon: @image-url("icons/timer.svg"); name: "Sleep timer"; value: App.sleep-label; on: App.sleep-label != "Off"; }
   Tile { index: 3; x: 390px; y: 118px; width: 180px; icon: App.playing ? @image-url("icons/pause.svg") : @image-url("icons/play.svg"); name: App.playing ? "Pause" : "Play"; }
-  Tile { index: 4; x: 16px; y: 195px; width: 273px; icon: @image-url("icons/moon.svg"); name: "Clock screen"; }
+  Tile { index: 4; x: 16px; y: 195px; width: 273px; icon: App.on-call ? @image-url("icons/phone.svg") : @image-url("icons/moon.svg"); name: App.on-call ? "Hang up" : "Clock screen"; value: App.on-call ? App.call-name : ""; on: App.on-call; }
   Tile { index: 5; x: 297px; y: 195px; width: 273px; icon: @image-url("icons/settings.svg"); name: "Settings"; }
   Rectangle { x: 273px; y: 273px; width: 40px; height: 5px; border-radius: 2.5px; background: #ffffff40; }
 }
@@ -143,7 +150,7 @@ export component MainWindow inherits Window {
   }
   if App.page != Page.setup && App.sheet != Sheet.saver: HorizontalLayout {
     x: 280px; width: 284px; y: 0px; height: Theme.top; spacing: 6px; alignment: end;
-    if !App.online: Text { text: App.phone-on ? "No internet" : "Phone not connected"; font-size: 16px; font-weight: 600; color: Theme.accent; vertical-alignment: center; }
+    if !App.online: Text { text: App.app-on ? "Phone is offline" : (App.phone-on ? "Open the phone app" : "Phone not connected"); font-size: 16px; font-weight: 600; color: Theme.accent; vertical-alignment: center; }
     Rectangle { width: 18px; Icon { size: 19px; tone: App.phone-on ? #ffffffb8 : #ffffff50; source: @image-url("icons/bluetooth.svg"); } }
     Rectangle { width: 18px; Icon { size: 19px; tone: App.online ? #ffffffb8 : #ffffff50; source: @image-url("icons/phone.svg"); } }
     if App.phone-battery >= 0: Text { text: App.phone-battery + "%"; font-size: 17px; font-weight: 600; color: App.phone-battery <= 15 ? Theme.accent : #ffffffb8; vertical-alignment: center; }
@@ -185,6 +192,31 @@ export component MainWindow inherits Window {
     tt := Text { x: 24px; width: parent.width - 48px; text: App.toast; font-size: 17px; font-weight: 600; color: Theme.bg; vertical-alignment: center; horizontal-alignment: center; overflow: elide; }
   }
   if App.sheet == Sheet.saver: Saver { }
+
+  // a notification: one card, gone by itself, and never over the middle of the screen
+  if note.y > -note.height: Rectangle { x: note.x - 1px; y: note.y - 1px; width: note.width + 2px; height: note.height + 2px; border-radius: 19px; background: #ffffff1c; }
+  note := Rectangle {
+    x: 76px; width: 490px; height: 62px; y: App.note-shown && App.call == "" ? 6px : -70px; border-radius: 18px; background: #232927;
+    visible: self.y > -self.height;
+    animate y { duration: 220ms; easing: ease-out; }
+    if App.note-has-icon: Image { x: 13px; width: 36px; height: 36px; source: App.note-icon; }
+    if !App.note-has-icon: Icon { x: 15px; size: 32px; tone: Theme.accent; source: @image-url("icons/phone.svg"); }
+    Text { x: 62px; y: 9px; width: parent.width - 76px; text: App.note-title; font-size: 17px; font-weight: 700; color: Theme.text; overflow: elide; }
+    Text { x: 62px; y: 32px; width: parent.width - 76px; text: App.note-text != "" ? App.note-text : App.note-app; font-size: 16px; color: #ffffffb8; overflow: elide; }
+    TouchArea { clicked => { App.hide-note(); } }
+  }
+  // a call, in the same place
+  call := Rectangle {
+    x: 76px; width: 490px; height: 70px; y: App.call != "" ? 6px : -76px; border-radius: 20px; background: #232927; border-width: 1px; border-color: #ffffff1c;
+    visible: self.y > -self.height;
+    animate y { duration: 220ms; easing: ease-out; }
+    Icon { x: 16px; size: 30px; tone: #5fdc8a; source: @image-url("icons/phone.svg"); }
+    Text { x: 60px; y: 12px; width: App.call == "ringing" ? 198px : 280px; text: App.call-name; font-size: 19px; font-weight: 700; color: Theme.text; overflow: elide; }
+    Text { x: 60px; y: 38px; width: App.call == "ringing" ? 198px : 280px; text: App.call == "ringing" ? App.call-app : "On a call"; font-size: 15px; color: #ffffffb8; overflow: elide; }
+    if App.call == "ringing": Pill { x: 268px; y: 12px; height: 46px; width: 104px; text: "Decline"; focused: App.call-sel == 0; clicked => { App.do-call(0); } }
+    if App.call == "ringing": Pill { x: 380px; y: 12px; height: 46px; width: 100px; text: "Answer"; primary: true; focused: App.call-sel == 1; clicked => { App.do-call(1); } }
+    if App.call == "running": Pill { x: 372px; y: 12px; height: 46px; width: 106px; text: "Hang up"; clicked => { App.do-call(0); } }
+  }
   if App.perf-on: Rectangle {
     x: 64px; y: 4px; width: 506px; height: 26px + App.perf-lines * 16px; border-radius: 8px; background: #000000d0;
     Text { x: 10px; y: 4px; text: App.perf-a; font-size: 13px; font-weight: 600; color: App.perf-software ? #ff7b6b : #9bf0b8; }

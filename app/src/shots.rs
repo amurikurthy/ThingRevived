@@ -77,6 +77,13 @@ impl Rig {
     fn bt(&self, e: BtEvent) { app::ui(move |s| s.sim(e)); self.run(40); }
 }
 
+/// Has the phone do or say something.
+fn phone(v: serde_json::Value) -> String {
+    let a: ureq::Agent = ureq::Agent::config_builder().build().into();
+    let at = std::env::var("THINGREVIVED_PHONE_CONTROL").unwrap();
+    a.post(&at).send(v.to_string().as_str()).ok().and_then(|mut r| r.body_mut().read_to_string().ok()).unwrap_or_default()
+}
+
 fn press(r: &Rig) { r.input(Input::Press(true)); r.input(Input::Press(false)); }
 
 fn agree(url: &str) -> bool {
@@ -108,7 +115,7 @@ pub fn run() {
     let mut r = Rig { window, rx, out, app: w, n: 0, failed: 0 };
 
     // first start, over a link as thin and unreliable as Bluetooth can be
-    let link = |rate: u32, loss: f32| { let _ = crate::net::get_bytes(&format!("{}/slow?rate={rate}&loss={loss}", std::env::var("THINGREVIVED_API").unwrap().trim_end_matches("/api")), 100); };
+    let link = |rate: u32, loss: f32| { let _ = crate::net::get_bytes_within(&format!("{}/slow?rate={rate}&loss={loss}", std::env::var("THINGREVIVED_API").unwrap().trim_end_matches("/api")), 100, 20); };
     link(120_000, 0.3);
     r.bt(BtEvent::Phone(None));
     r.shot("pair");
@@ -116,16 +123,30 @@ pub fn run() {
     r.shot("pair-code");
     r.bt(BtEvent::PairingOver);
     r.bt(BtEvent::Phone(Some("My phone".into())));
-    r.bt(BtEvent::TetherNote("Turn on Bluetooth tethering on your phone".into()));
-    r.shot("connecting");
-    r.bt(BtEvent::Tether(true));
-    r.check("link screen comes right after pairing", |a| a.get_step() == crate::SetupStep::Link && a.get_page() == Page::Setup);
-    r.shot("link-spotify");
-    let url = format!("http://{}/", r.a().get_setup_url());
-    let phone = std::thread::spawn(move || agree(&url));
-    r.check("scanning the code links the account", |a| a.get_linked() && a.get_page() == Page::Home);
-    r.run(300);
-    if !phone.join().unwrap_or(false) { println!("FAILED  the phone page says it is linked"); r.failed += 1; } else { println!("ok      the phone page says it is linked"); }
+    // with THINGREVIVED_PHONE the whole test runs through the phone app's own code, and never has a tether
+    let app = std::env::var("THINGREVIVED_PHONE").ok();
+    if let Some(at) = &app {
+        r.check("after pairing it asks for the phone app", |a| a.get_step() == crate::SetupStep::Connecting && a.get_setup_note().contains("Open the ThingRevived app"));
+        r.shot("open-app");
+        let (tx, rx) = channel();
+        std::thread::spawn(move || for e in rx { app::ui(move |s| s.sim(e)); });
+        crate::bt::app_over_tcp(at.clone(), tx);
+        r.check("the app connects, and linking happens on the phone", |a| a.get_step() == crate::SetupStep::Link && a.get_setup_url().is_empty() && a.get_app_on());
+        r.shot("link-on-phone");
+        r.check("agreeing on the phone finishes the setup", |a| a.get_linked() && a.get_page() == Page::Home);
+        r.check("the phone's battery and time zone arrive", |a| a.get_phone_battery() == 80 && !a.get_clock().is_empty());
+    } else {
+        r.bt(BtEvent::TetherNote("Turn on Bluetooth tethering on your phone".into()));
+        r.shot("connecting");
+        r.bt(BtEvent::Tether(true));
+        r.check("link screen comes right after pairing", |a| a.get_step() == crate::SetupStep::Link && a.get_page() == Page::Setup);
+        r.shot("link-spotify");
+        let url = format!("http://{}/", r.a().get_setup_url());
+        let phone = std::thread::spawn(move || agree(&url));
+        r.check("scanning the code links the account", |a| a.get_linked() && a.get_page() == Page::Home);
+        r.run(300);
+        if !phone.join().unwrap_or(false) { println!("FAILED  the phone page says it is linked"); r.failed += 1; } else { println!("ok      the phone page says it is linked"); }
+    }
 
     // home, weather
     let song = avrcp::Song { title: "Paper Lanterns".into(), artist: "Ada Fenn".into(), album: "Field Days".into(), duration_ms: 214_000, art_handle: String::new() };
@@ -204,7 +225,7 @@ pub fn run() {
     r.check("a press keeps the timing", |a| !a.get_sync_mode() && a.get_sync_label() == "0.4 s earlier");
 
     // other songs, with a lyrics service that is slow, then broken, then back
-    let words = |wait: f32, fail: u32| { let _ = crate::net::get_bytes(&format!("{}/words?wait={wait}&fail={fail}", std::env::var("THINGREVIVED_API").unwrap().trim_end_matches("/api")), 100); };
+    let words = |wait: f32, fail: u32| { let _ = crate::net::get_bytes_within(&format!("{}/words?wait={wait}&fail={fail}", std::env::var("THINGREVIVED_API").unwrap().trim_end_matches("/api")), 100, 20); };
     let next = |r: &Rig, title: &str, artist: &str, ms: u32| { r.bt(BtEvent::Media(avrcp::Event::Song(avrcp::Song { title: title.into(), artist: artist.into(), album: String::new(), duration_ms: ms, art_handle: String::new() }))); };
     let empty = |a: &App| a.get_line_count() == 0 && a.get_lines().row_count() == 0;
     words(2.0, 0);
@@ -342,19 +363,19 @@ pub fn run() {
     // settings
     r.a().invoke_go(Page::Settings);
     r.shot("settings");
-    r.input(Input::Knob(2));
+    r.input(Input::Knob(4));
     press(&r);
-    r.check("a press takes hold of a value", |a| a.get_setting_sel() == 2 && a.get_setting_edit());
+    r.check("a press takes hold of a value", |a| a.get_setting_sel() == 4 && a.get_setting_edit());
     r.input(Input::Knob(2));
-    r.check("turning changes it", |a| a.get_setting_sel() == 2 && a.get_settings().row_data(2).unwrap().value == "0.2 s earlier");
+    r.check("turning changes it", |a| a.get_setting_sel() == 4 && a.get_settings().row_data(4).unwrap().value == "0.2 s earlier");
     r.shot("settings-knob");
     r.input(Input::Knob(-2));
     press(&r);
     r.input(Input::Knob(1));
-    r.check("and a press lets go", |a| a.get_setting_sel() == 3 && !a.get_setting_edit());
-    for _ in 0..3 { r.a().invoke_pick_setting(2, 1); }
-    r.check("lyric timing for every song", |a| slint::Model::row_data(&a.get_settings(), 2).unwrap().value == "0.3 s earlier");
-    r.a().invoke_pick_setting(3, 0);
+    r.check("and a press lets go", |a| a.get_setting_sel() == 5 && !a.get_setting_edit());
+    for _ in 0..3 { r.a().invoke_pick_setting(4, 1); }
+    r.check("lyric timing for every song", |a| slint::Model::row_data(&a.get_settings(), 4).unwrap().value == "0.3 s earlier");
+    r.a().invoke_pick_setting(5, 0);
     r.a().invoke_key("l".into());
     r.check("towns are found", |a| a.get_result_count() == 2);
     r.a().invoke_open_card("place:0".into());
@@ -406,14 +427,89 @@ pub fn run() {
     r.shot("clock");
     r.input(Input::Back);
 
+    // a preset button that opens a page, and another color
+    let row = |a: &App, k: &str| (0..a.get_settings().row_count()).find(|i| a.get_settings().row_data(*i).is_some_and(|r| r.key == k)).unwrap() as i32;
+    r.a().invoke_go(Page::Settings);
+    r.a().invoke_pick_setting(row(&r.a(), "button2"), 4);
+    r.a().invoke_pick_setting(row(&r.a(), "accent"), 2);
+    r.check("a button can open a page", |a| a.get_settings().row_data(row(a, "button2") as usize).unwrap().value == "Weather");
+    r.a().set_setting_sel(row(&r.a(), "button2")); r.a().set_knob_mode(true);
+    r.shot("settings-buttons");
+    r.input(Input::Preset(2, true)); r.input(Input::Preset(2, false));
+    r.check("and does", |a| a.get_page() == Page::Weather);
+    r.shot("weather-blue");
+    r.a().invoke_go(Page::Settings);
+    r.a().invoke_pick_setting(row(&r.a(), "accent"), -2);
+    r.a().invoke_go(Page::Home);
+
+    if app.is_some() {
+        use serde_json::json;
+        // pop-ups, over whatever is on
+        r.a().set_player_open(true);
+        phone(json!({"news": "note", "icon": 1, "key": "n1", "app": "Messages", "title": "Mara Okoye", "text": "Running ten minutes late, save me a seat by the window"}));
+        r.check("a notification slides in", |a| a.get_note_shown() && a.get_note_title() == "Mara Okoye" && a.get_note_has_icon());
+        r.shot("note");
+        r.input(Input::Knob(1));
+        r.check("the knob still belongs to the music", |a| a.get_volume_shown() && a.get_note_shown());
+        r.input(Input::Back);
+        r.check("back puts it away, and only it", |a| !a.get_note_shown() && a.get_player_open());
+        phone(json!({"news": "note", "key": "n2", "app": "Mail", "title": "Two", "text": "x"}));
+        r.check("the next one comes", |a| a.get_note_shown() && a.get_note_title() == "Two" && !a.get_note_has_icon());
+        phone(json!({"news": "note.gone", "key": "n2"}));
+        r.check("and goes when it is read on the phone", |a| !a.get_note_shown());
+        phone(json!({"news": "call", "key": "c1", "app": "Phone", "name": "Rook Wren", "running": false}));
+        r.check("a call rings", |a| a.get_call() == "ringing");
+        press(&r);
+        r.check("a press meant for the music doesn't answer it", |a| a.get_call() == "ringing" && a.get_playing());
+        r.shot("call");
+        r.input(Input::Knob(-1));
+        r.check("the knob goes to decline", |a| a.get_call_sel() == 0);
+        press(&r);
+        r.run(300);
+        r.check("and a press declines", |a| a.get_call().is_empty() && phone(json!({"set": {}})).contains("call c1 decline"));
+        phone(json!({"news": "call.gone", "key": "c1"}));
+        phone(json!({"news": "call", "key": "c2", "app": "Phone", "name": "Rook Wren", "running": false}));
+        r.check("the next call rings", |a| a.get_call() == "ringing");
+        r.run(800);
+        press(&r);
+        r.run(300);
+        r.check("a press answers", |_| phone(json!({"set": {}})).contains("call c2 answer"));
+        phone(json!({"news": "call", "key": "c2", "app": "Phone", "name": "Rook Wren", "running": true}));
+        r.check("while it runs it can be ended", |a| a.get_call() == "running" && a.get_on_call());
+        r.shot("call-running");
+        phone(json!({"news": "call.gone", "key": "c2"}));
+        r.check("the end of it is seen", |a| a.get_call().is_empty() && !a.get_on_call());
+        // without the phone, and back
+        let before = r.a().get_title();
+        phone(json!({"set": {"online": false}}));
+        r.check("a phone without internet is said so", |a| a.get_app_on() && !a.get_online());
+        r.shot("offline");
+        phone(json!({"set": {"online": true}}));
+        r.check("and it carries on when it is back", move |a| a.get_online() && a.get_linked() && a.get_title() == before);
+    }
+
     // the limited, unlinked mode
     r.a().invoke_go(Page::Settings);
     r.a().invoke_pick_setting(0, 0);
     r.check("unlinking asks first", |a| a.get_linked() && slint::Model::row_data(&a.get_settings(), 0).unwrap().value == "Press again to confirm");
     r.a().invoke_pick_setting(0, 0);
     r.check("then unlinks", |a| !a.get_linked());
-    r.bt(BtEvent::Media(avrcp::Event::Song(avrcp::Song { title: "Glasshouse".into(), artist: "Rook & Wren".into(), album: "Night Bus".into(), duration_ms: 187_000, art_handle: String::new() })));
-    r.bt(BtEvent::Media(avrcp::Event::Position(60_000, 187_000, true)));
+    if app.is_some() {
+        // any player on the phone, told by the app
+        let glass = |on: bool, at: u32| { phone(serde_json::json!({"set": {"title": "Glasshouse"}})); phone(serde_json::json!({"news": "playing", "app": "YouTube Music", "title": "Glasshouse", "artist": "Rook & Wren", "album": "Night Bus", "at": at, "length": 187000, "on": on, "seek": true})); };
+        glass(true, 60_000);
+        r.check("another player shows by name", |a| a.get_device_name() == "YouTube Music" && a.get_seekable());
+        r.a().set_player_open(true);
+        r.run(400);
+        r.tap(418.0, 246.0);
+        r.check("and can be paused", |a| !a.get_playing() && phone(serde_json::json!({"set": {}})).contains(r#""do":"pause""#));
+        r.tap(423.0, 178.0);
+        r.check("and moved along", |a| a.get_progress() > 0.45 && phone(serde_json::json!({"set": {}})).contains(r#""do":"seek""#));
+        glass(true, 60_000);
+    } else {
+        r.bt(BtEvent::Media(avrcp::Event::Song(avrcp::Song { title: "Glasshouse".into(), artist: "Rook & Wren".into(), album: "Night Bus".into(), duration_ms: 187_000, art_handle: String::new() })));
+        r.bt(BtEvent::Media(avrcp::Event::Position(60_000, 187_000, true)));
+    }
     r.check("Bluetooth alone still shows the song", |a| a.get_title() == "Glasshouse" && a.get_playing());
     r.check("and finds its cover", |a| a.get_has_cover());
     r.a().invoke_go(Page::Home);

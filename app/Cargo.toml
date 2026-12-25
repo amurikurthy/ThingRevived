@@ -1,9 +1,9 @@
 [package]
 name = "thingrevived"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2021"
 license = "GPL-3.0-only"
-description = "Native, standalone music remote for the Spotify Car Thing"
+description = "Native music and weather screen for the Spotify Car Thing"
 
 [features]
 # draws the real screens to PNG files, for tests and the README
@@ -27,6 +27,7 @@ base64 = "0.22"
 jiff = "0.2"
 async-io = "2"
 png = "0.18"
+flate2 = "1"
 
 [target.'cfg(target_arch = "aarch64")'.dependencies]
 i-slint-renderer-femtovg = { version = "=1.19.1", features = ["opengl"] }

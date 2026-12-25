@@ -5,6 +5,7 @@
 //! open. OpenStreetMap asks for its tiles to be kept, a name in the request and its credit in sight.
 use crate::net;
 use crate::settings::{self, Place};
+use serde_json::json;
 use slint::{Rgba8Pixel, SharedPixelBuffer};
 use std::time::{Duration, SystemTime};
 
@@ -20,7 +21,8 @@ pub struct Step { pub time: i64, pub path: String }
 pub struct List { pub host: String, pub steps: Vec<Step> }
 
 pub fn list() -> Result<List, String> {
-    let v = net::get_json(&format!("{}/public/weather-maps.json", net::base("THINGREVIVED_RADAR", "https://api.rainviewer.com")))?;
+    let url = format!("{}/public/weather-maps.json", net::base("THINGREVIVED_RADAR", "https://api.rainviewer.com"));
+    let v = net::Want { name: "radar.list", with: json!({}), url, secs: 15 }.json()?;
     let host = v["host"].as_str().unwrap_or("").trim_end_matches('/').to_string();
     let theirs = host.strip_prefix("https://").is_some_and(|h| h.split('/').next().is_some_and(|h| h.ends_with(".rainviewer.com")));
     if !theirs && std::env::var_os("THINGREVIVED_RADAR").is_none() { return Err("unexpected picture address".into()); }
@@ -31,7 +33,8 @@ pub fn list() -> Result<List, String> {
 
 pub fn picture(host: &str, s: &Step, p: &Place, zoom: u32) -> Result<Picture, String> {
     // colours: 2 is Universal Blue, the one that is left; smoothed, with snow in its own colours
-    let b = net::get_bytes(&format!("{host}{}/512/{zoom}/{}/{}/2/1_1.png", s.path, dotted(p.lat), dotted(p.lon)), 2 << 20)?;
+    let with = json!({ "path": s.path, "zoom": zoom, "lat": dotted(p.lat), "lon": dotted(p.lon) });
+    let b = net::Want { name: "radar.picture", with, url: format!("{host}{}/512/{zoom}/{}/{}/2/1_1.png", s.path, dotted(p.lat), dotted(p.lon)), secs: 20 }.bytes(2 << 20)?;
     let (w, h, px) = png(&b)?;
     cut(&px, w, h, (w.saturating_sub(CUT.0)) / 2, (h.saturating_sub(CUT.1)) / 2, CUT.0, CUT.1).ok_or("a picture of the wrong size".into())
 }
@@ -92,7 +95,8 @@ fn tile(z: u32, x: i64, y: i64) -> Result<Vec<u8>, String> {
     let fresh = std::fs::metadata(&file).and_then(|m| m.modified()).is_ok_and(|t| SystemTime::now().duration_since(t).map_or(true, |a| a < KEEP));
     let old = std::fs::read(&file).ok().filter(|b| png(b).is_ok());
     if let (true, Some(b)) = (fresh, &old) { return Ok(b.clone()); }
-    match net::get_bytes(&format!("{}/{z}/{x}/{y}.png", net::base("THINGREVIVED_MAP", "https://tile.openstreetmap.org")), 1 << 20) {
+    let url = format!("{}/{z}/{x}/{y}.png", net::base("THINGREVIVED_MAP", "https://tile.openstreetmap.org"));
+    match (net::Want { name: "map.tile", with: json!({ "z": z, "x": x, "y": y }), url, secs: 20 }).bytes(1 << 20) {
         Ok(b) => {
             let part = dir.join(format!("{z}-{x}-{y}.part"));
             let _ = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&part, &b)).and_then(|_| std::fs::rename(&part, &file));
@@ -101,6 +105,9 @@ fn tile(z: u32, x: i64, y: i64) -> Result<Vec<u8>, String> {
         Err(e) => old.ok_or(e),
     }
 }
+
+/// A small PNG, such as the icon of an app.
+pub fn picture_of(b: &[u8]) -> Option<Picture> { if b.is_empty() { return None; } let (w, h, px) = png(b).ok()?; cut(&px, w, h, 0, 0, w, h) }
 
 /// Width, height and RGBA.
 fn png(b: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {

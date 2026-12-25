@@ -25,7 +25,7 @@ export global Theme {
   out property <color> text: #f4f6f5;
   out property <color> dim: #9aa5a0;
   out property <color> faint: #5f6a65;
-  out property <color> accent: #ffb454;
+  in-out property <color> accent: #ffb454;
   // The knob covers the panel's right edge from about y 25 to y 200, up to 36 px deep, and a finger
   // needs room beside it. Nothing to tap goes in this strip; pictures and backgrounds may.
   out property <length> knob: 70px;
@@ -136,6 +136,20 @@ export global App {
   in-out property <bool> auto-bright;
   in-out property <string> sleep-label: "Off";
   in-out property <bool> phone-on;
+  in-out property <bool> app-on;           // the phone app is connected
+  in-out property <bool> seekable;         // the bar can be moved
+  // small cards that slide in under the status bar
+  in-out property <bool> note-shown;
+  in-out property <string> note-app;
+  in-out property <string> note-title;
+  in-out property <string> note-text;
+  in-out property <image> note-icon;
+  in-out property <bool> note-has-icon;
+  in-out property <string> call;           // "ringing", "running" or nothing to show
+  in-out property <bool> on-call;
+  in-out property <string> call-name;
+  in-out property <string> call-app;
+  in-out property <int> call-sel: 1;       // 0 decline, 1 answer
   in-out property <int> phone-battery: -1; // -1: the phone does not say
   in-out property <string> entry-title;  // non-empty: the keyboard edits a setting instead of searching
 
@@ -226,6 +240,8 @@ export global App {
   callback confirm-pin(bool);
   callback show-bluetooth();
   callback skip-link();
+  callback do-call(int);
+  callback hide-note();
 }
 
 export component Icon inherits Image {

@@ -63,6 +63,13 @@ pub struct Settings {
     pub ssh: bool,
     pub last_device: String,
     pub setup_done: bool,
+    /// Spotify is linked in the phone app, as far as it last said
+    pub phone_linked: bool,
+    pub tether: bool,
+    /// what a preset button does when it does not play something kept on it
+    pub buttons: BTreeMap<u8, String>,
+    pub accent: usize,
+    pub pop_ups: bool,
     /// shown on screen while SSH is on, never written to disk
     #[serde(skip)]
     pub ssh_password: String,
@@ -77,7 +84,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             lyrics_ms: 0, song_ms: vec![], auto_brightness: true, brightness: 70, fahrenheit: true, clock_24h: false, place: None,
-            timezone: String::new(), saver_minutes: 5, knob_reversed: false, volume_step: 4, presets: BTreeMap::new(), show_perf: false, fps_120: true, ssh: false, last_device: String::new(), setup_done: false, ssh_password: String::new(),
+            timezone: String::new(), saver_minutes: 5, knob_reversed: false, volume_step: 4, presets: BTreeMap::new(), show_perf: false, fps_120: true, ssh: false, last_device: String::new(), setup_done: false, phone_linked: false, tether: false, buttons: BTreeMap::new(), accent: 0, pop_ups: true, ssh_password: String::new(),
         }
     }
 }

@@ -10,7 +10,7 @@ component SeekBar inherits Rectangle {
   }
   if root.dragging: Rectangle { x: root.width * root.shown - 9px; y: 9px; width: 18px; height: 18px; border-radius: 9px; background: Theme.text; }
   t := TouchArea {
-    enabled: App.linked;
+    enabled: App.seekable;
     pointer-event(e) => { if (e.kind == PointerEventKind.up) { App.seek(clamp(self.mouse-x / root.width, 0, 1)); } }
   }
 }

@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="thing.revived" android:versionCode="2" android:versionName="0.2.0">
+  <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="36"/>
+
+  <!-- asked on first use -->
+  <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>        <!-- talk to the Car Thing -->
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>       <!-- the "connected" notification -->
+  <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS"/>       <!-- answer and hang up from the Car Thing -->
+  <!-- given at install -->
+  <uses-permission android:name="android.permission.INTERNET"/>                 <!-- Spotify, covers, lyrics, weather -->
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>     <!-- tell the Car Thing when the phone is offline -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"/>
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>   <!-- connect again after a restart -->
+  <uses-permission android:name="android.permission.REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE"/>  <!-- wake up when the Car Thing does -->
+  <uses-permission android:name="android.permission.REQUEST_COMPANION_START_FOREGROUND_SERVICES_FROM_BACKGROUND"/>
+  <uses-permission android:name="android.permission.REQUEST_COMPANION_RUN_IN_BACKGROUND"/>
+  <!-- Notification access, for the player, pop-ups and calls, is not a permission but a switch in Settings. -->
+
+  <uses-feature android:name="android.hardware.bluetooth" android:required="true"/>
+  <uses-feature android:name="android.software.companion_device_setup" android:required="false"/>
+  <uses-feature android:name="android.hardware.telephony" android:required="false"/>
+
+  <queries>
+    <package android:name="com.spotify.music"/>
+    <!-- the list of apps to choose pop-ups from -->
+    <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent>
+  </queries>
+
+  <application android:name=".Hub" android:label="ThingRevived" android:icon="@drawable/icon" android:theme="@style/Theme" android:allowBackup="false" android:usesCleartextTraffic="false" android:enableOnBackInvokedCallback="true">
+    <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+      <!-- Spotify's sign-in comes back here, by way of docs/index.html -->
+      <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="thingrevived" android:host="linked"/></intent-filter>
+    </activity>
+    <activity android:name=".AppsActivity" android:exported="false"/>
+
+    <service android:name=".LinkService" android:exported="false" android:foregroundServiceType="connectedDevice"/>
+    <service android:name=".Notes" android:label="ThingRevived" android:exported="true" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+      <intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter>
+    </service>
+    <service android:name=".Presence" android:exported="true" android:permission="android.permission.BIND_COMPANION_DEVICE_SERVICE">
+      <intent-filter><action android:name="android.companion.CompanionDeviceService"/></intent-filter>
+    </service>
+    <receiver android:name=".Wake" android:exported="true">
+      <intent-filter><action android:name="android.bluetooth.device.action.ACL_CONNECTED"/></intent-filter>
+      <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/></intent-filter>
+      <intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter>
+    </receiver>
+  </application>
+</manifest>

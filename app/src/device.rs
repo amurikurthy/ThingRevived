@@ -44,6 +44,13 @@ pub fn helper(name: &str, args: &[&str]) -> Option<String> {
     let o = Command::new(p).args(args).output().ok()?;
     Some(String::from_utf8_lossy(&o.stdout).trim().to_string())
 }
+/// There is no clock that runs while the power is off, so the phone app brings the time.
+pub fn set_time(ms: i64) {
+    let off = jiff::Timestamp::now().as_millisecond() - ms;
+    if ms < 1_780_000_000_000 || off.abs() < 1500 { return; }
+    let t = libc::timespec { tv_sec: (ms / 1000) as _, tv_nsec: (ms % 1000 * 1_000_000) as _ };
+    if unsafe { libc::clock_settime(libc::CLOCK_REALTIME, &t) } != 0 { eprintln!("clock: {}", std::io::Error::last_os_error()); }
+}
 pub fn restart() { let _ = Command::new("systemctl").arg("reboot").spawn(); }
 pub fn power_off() { let _ = Command::new("systemctl").arg("poweroff").spawn(); }
 

@@ -1,6 +1,6 @@
 # Credits and licences
 
-ThingRevived's own code (`app/`, `docs/`, build scripts) is GPL-3.0-only. See `LICENSE`.
+ThingRevived's own code (`app/`, `phone/`, `docs/`, build scripts) is GPL-3.0-only. See `LICENSE`.
 
 | Part | From | Licence |
 |---|---|---|
@@ -10,6 +10,9 @@ ThingRevived's own code (`app/`, `docs/`, build scripts) is GPL-3.0-only. See `L
 | Boot image signing tool (fetched at build time) | [superbird-fip-tools](https://github.com/ThingLabsOSS/superbird-fip-tools) by ThingLabsOSS | MIT |
 | Interface toolkit; `app/src/kms.rs` follows its linuxkms backend | [Slint](https://slint.dev) | GPL-3.0-only option |
 | Fonts | Inter (OFL-1.1), Droid Sans Fallback (Apache-2.0) | as named |
+
+The phone app contains no library. Building and testing it fetches Android's own classes as packed by
+[Robolectric](https://robolectric.org) (Apache-2.0 and MIT) and Google's R8 (BSD-3-Clause). None of that is in the app.
 
 Asked for while it runs: lyrics from [LRCLIB](https://lrclib.net) and, credited on screen, forecasts by [Open-Meteo](https://open-meteo.com)
 (CC BY 4.0), rain radar by [RainViewer](https://www.rainviewer.com) (personal use), map © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).

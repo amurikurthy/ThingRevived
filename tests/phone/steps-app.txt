@@ -1,0 +1,15 @@
+# With APP=1: the phone's app does everything, and tethering is off.
+until renderer: 60
+wait 17
+shot a1-code
+key ret
+wait 9
+shot a2-link
+wait 14
+shot a3-home
+touch 40 210
+wait 6
+shot a4-library
+touch 40 300
+wait 5
+shot a5-weather

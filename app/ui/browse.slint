@@ -307,7 +307,7 @@ export component SettingsView inherits Rectangle {
     for s[i] in App.settings: Rectangle {
       y: i * 72px; height: 72px; x: 6px; width: f.width - 76px; border-radius: 12px;
       property <bool> held: App.setting-edit && App.setting-sel == i;
-      background: self.held ? #ffb45430 : (st.pressed ? #ffffff14 : transparent);
+      background: self.held ? Theme.accent.with-alpha(0.19) : (st.pressed ? #ffffff14 : transparent);
       border-width: App.knob-mode && App.setting-sel == i ? 3px : 0px; border-color: Theme.accent;
       st := TouchArea { clicked => { App.knob-mode = false; App.pick-setting(i, 0); } }
       Text { x: 10px; y: s.note == "" ? 24px : 13px; width: parent.width - 20px - (s.kind == "step" ? 212px : s.kind == "switch" ? 70px : 196px); text: s.title; font-size: 18px; font-weight: 600; color: Theme.text; overflow: elide; }

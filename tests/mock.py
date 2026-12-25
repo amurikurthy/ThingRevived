@@ -154,6 +154,7 @@ class H(BaseHTTPRequestHandler):
             nonce, ip = q["state"].split("~")
             CODES["c0de"] = q["code_challenge"]
             # what docs/index.html does once Spotify sends the phone there
+            if ip == "app": return self.send(b"", 302, extra=[("Location", "thingrevived://linked?" + up.urlencode({"state": q["state"], "code": "c0de"}))])
             return self.send(b"", 302, extra=[("Location", f"http://{ip}:{APP_PORT}/cb?" + up.urlencode({"state": q["state"], "code": "c0de"}))])
         f = dict(up.parse_qsl(raw))
         if f.get("grant_type") == "authorization_code":
