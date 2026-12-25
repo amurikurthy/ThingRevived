@@ -25,7 +25,8 @@ public final class LinkService extends Service {
     private static final long PATIENCE = 3 * 60_000;
     private volatile boolean over;
     private volatile long asked;
-    private Thread worker;
+    private volatile int last;
+    private volatile Thread worker;
 
     /** Starts it if it may run. Safe to call at any time. */
     static void start(Context c) {
@@ -37,8 +38,10 @@ public final class LinkService extends Service {
     @Override public IBinder onBind(Intent i) { return null; }
     @Override public int onStartCommand(Intent i, int flags, int id) {
         asked = System.currentTimeMillis();
-        try { startForeground(1, card("Looking for your Car Thing"), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE); } catch (RuntimeException e) { Log.w(TAG, "may not run: " + e.getClass().getSimpleName()); stopSelf(); return START_NOT_STICKY; }
-        if (worker == null) { worker = new Thread(this::work, "link"); worker.start(); } else worker.interrupt();
+        last = id;
+        boolean on = Hub.of(this).link != null;
+        try { startForeground(1, card(on ? "Connected to your Car Thing" : "Looking for your Car Thing"), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE); } catch (RuntimeException e) { Log.w(TAG, "may not run: " + e.getClass().getSimpleName()); stopSelf(); return START_NOT_STICKY; }
+        if (worker == null) { worker = new Thread(this::work, "link"); worker.start(); } else if (!on) worker.interrupt();
         return START_STICKY;
     }
     @Override public void onDestroy() { over = true; Link l = Hub.of(this).link; if (l != null) l.close(); if (worker != null) worker.interrupt(); super.onDestroy(); }
@@ -79,8 +82,10 @@ public final class LinkService extends Service {
             // a fresh sign of the Car Thing cuts the wait short
             try { Thread.sleep(wait); wait = Math.min(wait * 2, 15_000); } catch (InterruptedException e) { wait = 1000; }
         }
+        int id = last;
         worker = null;
-        stopSelf();
+        // does nothing if it was asked for again in the meantime
+        stopSelf(id);
     }
 
     private void talk(Hub h, BluetoothSocket s) throws IOException {

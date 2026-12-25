@@ -203,6 +203,9 @@ public class AppTest {
         Notification n = Shadows.shadowOf((android.app.Service) c.get()).getLastForegroundNotification();
         assertNotNull(n.extras.getString("android.title"));
         assertNotNull("the channel was opened", hub().link);
+        // opened again while connected, it doesn't say that it is looking
+        c.startCommand(0, 2);
+        assertEquals("Connected to your Car Thing", Shadows.shadowOf((android.app.Service) c.get()).getLastForegroundNotification().extras.getString("android.title"));
         c.destroy();
     }
 }
