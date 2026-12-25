@@ -2,14 +2,14 @@
 until renderer: 60
 wait 17
 key ret
-wait 13
-touch 155 398
+wait 22
+touch 172 410
 wait 7
 shot b1-home
 touch 300 440
 wait 4
 shot b2-player
-touch 660 302
+touch 602 308
 wait 5
 shot b3-next
 key ret

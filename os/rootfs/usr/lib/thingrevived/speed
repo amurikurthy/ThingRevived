@@ -6,6 +6,10 @@ for p in /sys/devices/system/cpu/cpufreq/policy*; do
     echo 1512000 > "$p/scaling_max_freq"
     echo performance > "$p/scaling_governor"
 done
+# The graphics chip steps from 125 to 800 MHz as it gets busy, which it only notices some frames late.
+for g in /sys/class/devfreq/*gpu*; do
+    [ -w "$g/min_freq" ] && cat "$g/max_freq" > "$g/min_freq"
+done
 if [ -e /sys/block/zram0 ] && ! grep -q zram0 /proc/swaps; then
     echo lz4 > /sys/block/zram0/comp_algorithm
     echo 192M > /sys/block/zram0/disksize && mkswap -q /dev/zram0 >/dev/null && swapon -p 100 /dev/zram0

@@ -6,7 +6,7 @@ use crate::input::Input;
 use crate::{app, App, MainWindow, Page, Sheet};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{EventLoopProxy, Platform, PointerEventButton, WindowAdapter, WindowEvent};
-use slint::{ComponentHandle, Global, LogicalPosition, Rgb8Pixel};
+use slint::{ComponentHandle, Global, LogicalPosition, Model, Rgb8Pixel};
 use std::rc::Rc;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::{Duration, Instant};
@@ -64,9 +64,20 @@ impl Rig {
         w.dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left });
         self.run(60);
     }
+    fn drag(&self, from: (f32, f32), to: (f32, f32)) {
+        let at = |k: f32| LogicalPosition::new(from.0 + (to.0 - from.0) * k, from.1 + (to.1 - from.1) * k);
+        let w = self.app.window();
+        w.dispatch_event(WindowEvent::PointerMoved { position: at(0.0) });
+        w.dispatch_event(WindowEvent::PointerPressed { position: at(0.0), button: PointerEventButton::Left });
+        for i in 1..=8 { w.dispatch_event(WindowEvent::PointerMoved { position: at(i as f32 / 8.0) }); self.run(16); }
+        w.dispatch_event(WindowEvent::PointerReleased { position: at(1.0), button: PointerEventButton::Left });
+        self.run(400);
+    }
     fn input(&self, i: Input) { app::ui(move |s| s.input(i)); self.run(80); }
     fn bt(&self, e: BtEvent) { app::ui(move |s| s.sim(e)); self.run(40); }
 }
+
+fn press(r: &Rig) { r.input(Input::Press(true)); r.input(Input::Press(false)); }
 
 fn agree(url: &str) -> bool {
     // the phone: follow the QR page to the stand-in for Spotify, and back
@@ -86,6 +97,7 @@ fn agree(url: &str) -> bool {
 pub fn run() {
     let (tx, rx) = channel();
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    window.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: crate::SCALE });
     window.set_size(slint::PhysicalSize::new(800, 480));
     slint::platform::set_platform(Box::new(Headless { window: window.clone(), start: Instant::now(), tx })).unwrap();
     let w = MainWindow::new().unwrap();
@@ -95,7 +107,9 @@ pub fn run() {
     std::fs::create_dir_all(&out).unwrap();
     let mut r = Rig { window, rx, out, app: w, n: 0, failed: 0 };
 
-    // first start
+    // first start, over a link as thin and unreliable as Bluetooth can be
+    let link = |rate: u32, loss: f32| { let _ = crate::net::get_bytes(&format!("{}/slow?rate={rate}&loss={loss}", std::env::var("THINGREVIVED_API").unwrap().trim_end_matches("/api")), 100); };
+    link(120_000, 0.3);
     r.bt(BtEvent::Phone(None));
     r.shot("pair");
     r.bt(BtEvent::Confirm("My phone".into(), "482 913".into()));
@@ -119,6 +133,14 @@ pub fn run() {
     r.bt(BtEvent::Media(avrcp::Event::Song(song)));
     r.bt(BtEvent::Media(avrcp::Event::Position(41_000, 214_000, true)));
     r.check("home has five shelves", |a| slint::Model::row_count(&a.get_shelves()) == 5);
+    let t = Instant::now();
+    let first = |a: &App| a.get_shelves().row_data(0).is_some_and(|s| (0..5).all(|i| s.cards.row_data(i).is_some_and(|c| c.has_art)));
+    let mut lyrics = None;
+    while !first(&r.a()) && t.elapsed() < Duration::from_secs(40) { r.run(50); if r.a().get_line_count() > 0 { lyrics.get_or_insert(t.elapsed().as_secs_f32()); } }
+    println!("        first shelf complete after {:.1} s, lyrics after {:.1} s", t.elapsed().as_secs_f32(), lyrics.unwrap_or(99.0));
+    r.check("lyrics don't wait behind the covers", |_| lyrics.is_some_and(|l| l < 4.0));
+    r.check("every cover on screen arrives over a thin link that drops", first);
+    link(0, 0.0);
     r.check("the playing song is shown", |a| a.get_title() == "Paper Lanterns" && a.get_playing() && a.get_has_cover());
     r.check("the clock is set", |a| !a.get_clock().is_empty());
     r.run(1500);
@@ -131,20 +153,20 @@ pub fn run() {
     r.a().set_player_open(true);
     r.run(500);
     r.shot("player");
-    r.tap(562.0, 300.0);
+    r.tap(418.0, 246.0);
     r.check("pause answers at once", |a| !a.get_playing());
     r.run(1800);
     r.check("Spotify agrees it is paused", |a| !a.get_playing());
-    r.tap(562.0, 300.0);
+    r.tap(418.0, 246.0);
     r.check("play answers at once", |a| a.get_playing());
-    r.tap(408.0, 300.0);
+    r.tap(292.0, 246.0);
     r.check("shuffle", |a| a.get_shuffle());
-    r.tap(750.0, 300.0);
+    r.tap(544.0, 246.0);
     r.check("repeat all", |a| a.get_repeat() == "context");
-    r.tap(750.0, 300.0);
+    r.tap(544.0, 246.0);
     r.check("repeat one", |a| a.get_repeat() == "track");
     let liked = r.a().get_liked();
-    r.tap(56.0, 422.0);
+    r.tap(36.0, 334.0);
     r.check("like", move |a| a.get_liked() != liked);
     r.run(1600);
     r.check("choices survive the next update", |a| a.get_shuffle() && a.get_repeat() == "track");
@@ -152,11 +174,24 @@ pub fn run() {
     r.input(Input::Knob(2));
     r.check("the knob changes volume", |a| a.get_volume_shown() && a.get_volume() == 48);
     r.shot("volume");
-    r.tap(576.0, 208.0);
+    r.tap(423.0, 178.0);
     r.check("seek", |a| a.get_progress() > 0.45 && a.get_progress() < 0.56);
 
+    // the knob reaches every button of the player
+    r.input(Input::Press(true)); r.run(600); r.input(Input::Press(false));
+    r.check("holding the knob picks buttons", |a| a.get_player_sel() == "play" && a.get_playing());
+    r.input(Input::Knob(2));
+    r.check("turning it moves along them, not the volume", |a| a.get_player_sel() == "repeat" && a.get_volume() == 48);
+    r.shot("player-knob");
+    press(&r);
+    r.check("a press uses the button", |a| a.get_repeat() == "off");
+    r.input(Input::Knob(3));
+    press(&r);
+    r.check("the queue opens from the knob", |a| a.get_sheet() == Sheet::Queue && a.get_player_sel().is_empty());
+    r.input(Input::Back); r.a().set_knob_mode(false); r.run(400);
+
     // lyrics
-    r.tap(128.0, 422.0);
+    r.tap(96.0, 334.0);
     r.check("lyrics are synced", |a| a.get_lyrics_open() && a.get_lyrics_synced() && a.get_line_count() == 14);
     r.bt(BtEvent::Media(avrcp::Event::Position(44_000, 214_000, true)));
     r.check("the right line is lit", |a| a.get_line() == 5 || a.get_line() == 6);
@@ -165,14 +200,36 @@ pub fn run() {
     for _ in 0..4 { r.input(Input::Knob(1)); }
     r.check("the knob nudges lyrics", |a| a.get_sync_label() == "0.4 s earlier");
     r.shot("lyrics-sync");
-    r.input(Input::Press);
+    press(&r);
     r.check("a press keeps the timing", |a| !a.get_sync_mode() && a.get_sync_label() == "0.4 s earlier");
+
+    // other songs, with a lyrics service that is slow, then broken, then back
+    let words = |wait: f32, fail: u32| { let _ = crate::net::get_bytes(&format!("{}/words?wait={wait}&fail={fail}", std::env::var("THINGREVIVED_API").unwrap().trim_end_matches("/api")), 100); };
+    let next = |r: &Rig, title: &str, artist: &str, ms: u32| { r.bt(BtEvent::Media(avrcp::Event::Song(avrcp::Song { title: title.into(), artist: artist.into(), album: String::new(), duration_ms: ms, art_handle: String::new() }))); };
+    let empty = |a: &App| a.get_line_count() == 0 && a.get_lines().row_count() == 0;
+    words(2.0, 0);
+    next(&r, "Slow Tide - Rook Remix", "The Tin Harbour, Rook", 176_000);
+    if empty(&r.a()) && r.a().get_lyrics_note() == "Looking for lyrics" && r.a().get_lyrics_title() == "Slow Tide - Rook Remix" { println!("ok      a new song takes the old lines away at once"); } else { println!("FAILED  a new song takes the old lines away at once"); r.failed += 1; }
+    r.check("lyrics of another version are not shown", |a| empty(a) && a.get_lyrics_note() == "No lyrics for this song");
+    words(0.0, 1);
+    next(&r, "Paper Lanterns", "Ada Fenn", 216_000);
+    r.run(2_000);
+    r.check("a failure is not shown while it is asked again", |a| empty(a) && a.get_lyrics_note() == "Looking for lyrics");
+    r.run(6_000);
+    r.check("a longer failure is", |a| empty(a) && a.get_lyrics_note().contains("isn't answering"));
+    r.shot("lyrics-failing");
+    next(&r, "Paper Lanterns", "Ada Fenn", 212_000);
+    r.run(500);
+    words(0.0, 0);
+    r.check("lyrics come by themselves once the service is back", |a| a.get_lyrics_synced() && a.get_line_count() == 14 && a.get_lines().row_count() == 14);
+    next(&r, "Paper Lanterns", "Ada Fenn", 214_000);
+    r.check("and return for the first song", |a| a.get_line_count() == 14);
     r.input(Input::Back);
     r.check("back closes lyrics", |a| !a.get_lyrics_open() && a.get_player_open());
 
     // queue and devices
     r.run(400);
-    r.tap(200.0, 422.0);
+    r.tap(156.0, 334.0);
     r.check("queue", |a| a.get_sheet() == Sheet::Queue && a.get_queue_count() > 5);
     r.run(600);
     r.shot("queue");
@@ -193,6 +250,12 @@ pub fn run() {
     r.check("playlists", |a| a.get_grid_count() == 50);
     r.run(1200);
     r.shot("library");
+    // a scroll must only fill the row that comes in, or every cover is copied again
+    r.a().set_test_scroll(true);
+    r.run(4600);
+    r.shot("library-end");
+    r.a().set_test_scroll(false);
+    r.run(200);
     r.a().invoke_near_end();
     r.check("more playlists load on scroll", |a| a.get_grid_count() == 63);
     r.a().invoke_pick_tab(1);
@@ -223,16 +286,50 @@ pub fn run() {
     r.check("long playlists keep loading", |a| a.get_track_count() == 100);
     r.run(700);
     r.shot("playlist");
+    r.input(Input::Back);
+    r.a().invoke_open_card("spotify:playlist:pl5".into());
+    r.check("a playlist made by Spotify says why it is empty", |a| a.get_detail().sub == "Spotify" && !a.get_tracks_loading() && a.get_track_count() == 0 && a.get_tracks_note().contains("Press Play"));
+    r.shot("spotify-playlist");
+    r.a().invoke_play_context(false);
+    r.run(1200);
+    r.input(Input::Back);
+    r.check("once it plays, it shows this song and the next ones", |a| a.get_page() == Page::Detail && a.get_track_count() == 13 && a.get_tracks().row_data(0).unwrap().current);
+    r.shot("spotify-playlist-playing");
+    let third = r.a().get_tracks().row_data(2).unwrap().title;
+    r.a().invoke_play_track(2);
+    r.run(1800);
+    r.check("and a tap jumps to one of them", |a| a.get_title() == third && a.get_tracks().row_data(0).unwrap().title == third);
+    r.input(Input::Back);
     r.a().invoke_open_card("spotify:artist:ar1".into());
     r.check("an artist opens", |a| a.get_detail_kind() == "Artist" && a.get_track_count() == 6);
     r.shot("artist");
 
-    // search
+    // the Library's tabs by knob
+    r.a().invoke_go(Page::Library); r.a().invoke_pick_tab(0); r.run(300);
+    r.input(Input::Knob(-3));
+    press(&r);
+    r.check("the knob reaches the Library's tabs", |a| a.get_tab() == 1 && a.get_grid_sel() == -3);
+
+    // search, typed with the knob and by touch
+    r.a().set_knob_mode(false);
     r.a().invoke_go(Page::Search);
-    for k in ["l", "o", "w"] { r.a().invoke_key(k.into()); r.run(40); }
+    r.check("the keyboard comes up", |a| a.get_keyboard());
+    r.run(500);
+    r.input(Input::Knob(18));
+    r.shot("keyboard-knob");
+    press(&r);
+    r.check("the knob types", |a| a.get_query() == "l");
+    r.tap(6.0 + 8.5 * 56.4, 202.0 + 25.0);
+    r.tap(6.0 + 1.5 * 56.4, 202.0 + 25.0);
+    r.check("and so does a finger", |a| a.get_query() == "low");
     r.check("search", |a| a.get_result_count() > 4 && !a.get_searching());
     r.run(700);
     r.shot("search");
+    r.input(Input::Back);
+    r.check("back puts the keyboard away and stays", |a| !a.get_keyboard() && a.get_page() == Page::Search);
+    r.shot("search-results");
+    r.tap(300.0, 54.0);
+    r.check("a tap in the field brings it back", |a| a.get_keyboard());
 
     // buttons
     r.input(Input::Preset(1, false));
@@ -245,13 +342,63 @@ pub fn run() {
     // settings
     r.a().invoke_go(Page::Settings);
     r.shot("settings");
+    r.input(Input::Knob(2));
+    press(&r);
+    r.check("a press takes hold of a value", |a| a.get_setting_sel() == 2 && a.get_setting_edit());
+    r.input(Input::Knob(2));
+    r.check("turning changes it", |a| a.get_setting_sel() == 2 && a.get_settings().row_data(2).unwrap().value == "0.2 s earlier");
+    r.shot("settings-knob");
+    r.input(Input::Knob(-2));
+    press(&r);
+    r.input(Input::Knob(1));
+    r.check("and a press lets go", |a| a.get_setting_sel() == 3 && !a.get_setting_edit());
     for _ in 0..3 { r.a().invoke_pick_setting(2, 1); }
     r.check("lyric timing for every song", |a| slint::Model::row_data(&a.get_settings(), 2).unwrap().value == "0.3 s earlier");
     r.a().invoke_pick_setting(3, 0);
     r.a().invoke_key("l".into());
     r.check("towns are found", |a| a.get_result_count() == 2);
     r.a().invoke_open_card("place:0".into());
-    r.check("weather", |a| a.get_temp() == "31°" && slint::Model::row_count(&a.get_days()) == 3);
+    r.check("weather", |a| a.get_temp() == "31°" && slint::Model::row_count(&a.get_days()) == 5 && slint::Model::row_count(&a.get_hours()) == 8);
+
+    // weather and radar
+    r.a().invoke_go(Page::Weather);
+    r.shot("weather");
+    r.input(Input::Knob(1));
+    r.shot("weather-hours");
+    r.input(Input::Knob(1));
+    r.shot("weather-days");
+    r.input(Input::Knob(1));
+    r.check("the radar opens, newest picture first", |a| a.get_weather_tab() == 1 && a.get_has_map() && a.get_has_radar() && a.get_radar_count() == 13);
+    r.run(1500);
+    r.input(Input::Knob(-20));
+    r.check("the knob goes back in time and stops it", |a| a.get_radar_index() == 0 && !a.get_radar_playing());
+    r.input(Input::Knob(12));
+    r.shot("radar");
+    r.tap(60.0 + 510.0 - 30.0, 26.0 + 28.0);
+    r.check("it zooms in", |a| a.get_has_map() && a.get_has_radar() && a.get_radar_count() == 13);
+    r.input(Input::Knob(-1));
+    press(&r);
+    r.check("a press plays it", |a| a.get_radar_playing());
+    r.run(1200);
+    r.input(Input::Back);
+    r.check("back returns to the forecast", |a| a.get_page() == Page::Weather && a.get_weather_tab() == 0);
+
+    // quick settings
+    r.bt(BtEvent::Status(true, Some(80)));
+    r.drag((300.0, 10.0), (300.0, 200.0));
+    r.check("quick settings come down from the top", |a| a.get_quick());
+    r.shot("quick-settings");
+    r.tap(16.0 + 277.0, 80.0);
+    r.check("brightness by touch", |a| (a.get_bright() - 50).abs() <= 1 && !a.get_auto_bright());
+    r.input(Input::Knob(2)); r.input(Input::Knob(-2)); press(&r); r.input(Input::Knob(4)); press(&r);
+    r.check("and by knob", |a| (a.get_bright() - 70).abs() <= 1);
+    r.input(Input::Knob(2)); press(&r); r.input(Input::Knob(2)); press(&r);
+    r.check("sleep timer by knob", |a| a.get_sleep_label() == "30 min");
+    r.shot("quick-settings-knob");
+    r.a().invoke_quick_do(2); r.a().invoke_quick_do(2); r.a().invoke_quick_do(2);
+    r.check("a tap goes on to off", |a| a.get_sleep_label() == "Off");
+    r.drag((300.0, 276.0), (300.0, 160.0));
+    r.check("swiping up closes them", |a| !a.get_quick());
     r.a().invoke_go(Page::Home);
     r.input(Input::Top(true));
     r.input(Input::Top(false));

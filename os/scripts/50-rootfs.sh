@@ -49,7 +49,8 @@ for u in apt-daily.timer apt-daily-upgrade.timer dpkg-db-backup.timer e2scrub_al
 done
 
 for f in usr/bin/thingrevived usr/libexec/bluetooth/bluetoothd usr/bin/gpioset usr/bin/fw_setenv usr/sbin/sshd usr/bin/btattach usr/sbin/sgdisk; do
-  if chroot "$W" ldd "/$f" | grep "not found"; then echo "missing library for $f" >&2; exit 1; fi
+  needs=$(chroot "$W" ldd "/$f")
+  if echo "$needs" | grep "not found"; then echo "missing library for $f" >&2; exit 1; fi
 done
 ln -sfn "$W" "$BUILD/rootfs"
 du -sm "$W"

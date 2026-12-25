@@ -4,18 +4,30 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
+use std::sync::mpsc::{channel, Sender};
+use std::sync::OnceLock;
 
 pub fn dir() -> PathBuf {
     std::env::var_os("THINGREVIVED_STATE").map(PathBuf::from).unwrap_or_else(|| "/var/lib/thingrevived".into())
 }
 
+/// Writing waits for the storage, so it has a thread of its own and the drawing thread never waits.
 pub fn save<T: Serialize>(name: &str, v: &T) {
+    static TO: OnceLock<Sender<(String, Vec<u8>)>> = OnceLock::new();
+    let to = TO.get_or_init(|| {
+        let (tx, rx) = channel::<(String, Vec<u8>)>();
+        std::thread::Builder::new().name("save".into()).spawn(move || for (n, b) in rx { write(&n, &b); }).unwrap();
+        tx
+    });
+    if let Ok(b) = serde_json::to_vec(v) { let _ = to.send((name.into(), b)); }
+}
+fn write(name: &str, b: &[u8]) {
     let go = || -> std::io::Result<()> {
         let d = dir();
         std::fs::create_dir_all(&d)?;
         let tmp = d.join(format!("{name}.tmp"));
         let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
-        f.write_all(&serde_json::to_vec(v)?)?;
+        f.write_all(b)?;
         f.sync_data()?;
         std::fs::rename(tmp, d.join(name))
     };
@@ -44,6 +56,8 @@ pub struct Settings {
     pub volume_step: i32,
     pub presets: BTreeMap<u8, Preset>,
     pub show_perf: bool,
+    /// draw twice for each refresh of the panel
+    pub fps_120: bool,
     /// SSH is off again after every restart
     #[serde(skip)]
     pub ssh: bool,
@@ -63,7 +77,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             lyrics_ms: 0, song_ms: vec![], auto_brightness: true, brightness: 70, fahrenheit: true, clock_24h: false, place: None,
-            timezone: String::new(), saver_minutes: 5, knob_reversed: false, volume_step: 4, presets: BTreeMap::new(), show_perf: false, ssh: false, last_device: String::new(), setup_done: false, ssh_password: String::new(),
+            timezone: String::new(), saver_minutes: 5, knob_reversed: false, volume_step: 4, presets: BTreeMap::new(), show_perf: false, fps_120: true, ssh: false, last_device: String::new(), setup_done: false, ssh_password: String::new(),
         }
     }
 }

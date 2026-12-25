@@ -1,4 +1,4 @@
-import { openAsBlob, writeFileSync, openSync, writeSync, closeSync, ftruncateSync } from 'node:fs';
+import { copyFileSync, openAsBlob, writeFileSync, openSync, writeSync, closeSync, ftruncateSync } from 'node:fs';
 import { FlashArchive } from '$lib/flasher/archive';
 import { runFastbootFlash } from '$lib/flasher/fastboot-runner';
 
@@ -11,15 +11,19 @@ for (const e of zip.entries.values()) console.log('       ', e.name, e.uncompres
 // A device that only remembers what it is told to write. 3600 MiB is the smallest storage in use.
 const DISK = 3600 * 1024 * 1024;
 const out = process.env.FLASHED ?? '/var/tmp/thingrevived-terbium/flashed.img';
-const fd = openSync(out, 'w'); ftruncateSync(fd, DISK);
+// OVER flashes onto a copy of a disk that has been in use, to see what is left of it
+const over = process.env.OVER;
+if (over) copyFileSync(over, out);
+const fd = openSync(out, over ? 'r+' : 'w'); ftruncateSync(fd, DISK);
 let target: [number, number] | undefined, staged: Uint8Array = new Uint8Array(), written = 0;
 const commands: string[] = [];
+const zeros = new Uint8Array(8192 * 512);
 const boots: Record<number, number> = {};
 const device: any = new Proxy({
 	maxDownloadSize: async () => 0x8000000,
 	setRawTarget: async (_: string, lba: number, sectors: number) => { if ((lba + sectors) * 512 > DISK) throw new Error('past the end of the storage'); target = [lba, sectors]; },
 	clearRawTarget: async () => { target = undefined; },
-	erase: async () => { commands.push(`erase ${target}`); },
+	erase: async () => { commands.push(`erase ${target}`); if (over && target) for (let s = target[0]; s < target[0] + target[1]; s += 8192) writeSync(fd, zeros, 0, Math.min(8192, target[0] + target[1] - s) * 512, s * 512); },
 	flash: async (to: string) => {
 		const boot = /^mmc0boot([01])$/.exec(to);
 		if (boot) { boots[+boot[1]] = staged.length; return; }

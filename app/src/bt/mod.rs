@@ -27,6 +27,8 @@ pub enum BtEvent {
     /// a phone is paired (name), or none is
     Phone(Option<String>),
     Tether(bool),
+    /// the phone is in reach, and its battery if it says
+    Status(bool, Option<u8>),
     /// last tether problem, in words for the screen
     TetherNote(String),
     MediaLink(bool),
@@ -110,7 +112,10 @@ pub struct Bt {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct Phone { pub path: String, pub address: String, pub name: String, pub connected: bool }
+pub struct Phone { pub path: String, pub address: String, pub name: String, pub connected: bool,
+    /// Phones that offer a battery service tell this. The other way to learn it is to pose as a hands-free
+    /// kit, and then calls would come here, where there is no sound.
+    pub battery: Option<u8> }
 
 fn text(v: Option<&OwnedValue>) -> String { v.and_then(|v| <&str>::try_from(v).ok().map(String::from)).unwrap_or_default() }
 fn flag(v: Option<&OwnedValue>) -> bool { v.and_then(|v| bool::try_from(v).ok()).unwrap_or(false) }
@@ -120,7 +125,7 @@ pub fn phones(c: &Connection) -> zbus::Result<Vec<Phone>> {
     let all: Managed = om.call("GetManagedObjects", &())?;
     let mut v: Vec<Phone> = all.iter().filter_map(|(p, i)| {
         let d = i.get("org.bluez.Device1")?;
-        flag(d.get("Paired")).then(|| Phone { path: p.to_string(), address: text(d.get("Address")), name: text(d.get("Alias")), connected: flag(d.get("Connected")) })
+        flag(d.get("Paired")).then(|| Phone { path: p.to_string(), address: text(d.get("Address")), name: text(d.get("Alias")), connected: flag(d.get("Connected")), battery: i.get("org.bluez.Battery1").and_then(|b| b.get("Percentage")).and_then(|v| u8::try_from(v).ok()) })
     }).collect();
     v.sort_by_key(|p| !p.connected);
     Ok(v)
@@ -198,6 +203,7 @@ impl Bt {
         *self.conn.lock().unwrap() = Some(c.clone());
         let mut known: Option<String> = Some("\u{0}".into());
         let mut up = None;
+        let mut status = None;
         let mut wait = 1u64;
         let mut media_on: Option<String> = None;
         loop {
@@ -209,6 +215,8 @@ impl Bt {
                 self.discoverable(first.is_none());
                 wait = 1;
             }
+            let s = list.first().map(|p| (p.connected, p.battery.filter(|_| p.connected)));
+            if s != status { status = s; let (on, battery) = s.unwrap_or_default(); let _ = tx.send(BtEvent::Status(on, battery)); }
             let now = net::tether_ip().is_some();
             if Some(now) != up { up = Some(now); let _ = tx.send(BtEvent::Tether(now)); wait = 1; }
             for p in &list {

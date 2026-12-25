@@ -8,14 +8,22 @@ DATA=/dev/disk/by-partlabel/data
 
 if [ ! -b "$DATA" ]; then
     echo "making the data partition on $DISK"
-    # the image is smaller than the storage, so its backup table has to move to the real end first
-    sgdisk -e -n 0:0:0 -c 0:data -t 0:8300 "$DISK" || exit 1
+    # the image is smaller than the storage, so its spare table has to go to the real end first
+    from=$(($(cat "/sys/class/block/${ROOT#/dev/}/start") + $(cat "/sys/class/block/${ROOT#/dev/}/size")))
+    sgdisk -e -n "0:$from:0" -c 0:data -t 0:8300 "$DISK" || exit 1
     n=$(sgdisk -p "$DISK" | awk '$NF == "data" { print $1 }')
     partx -a -n "$n" "$DISK" 2>/dev/null
     udevadm settle --timeout=10
     [ -b "$DATA" ] || exit 1
-    # a partition left by an older system can start at the same place
-    wipefs -aq "$DATA"
+    # Flashing a newer version replaces the partition table and not what follows it. Our own settings
+    # stay; whatever another system left at the same place does not.
+    keep=
+    mkdir -p /run/tr-data
+    if [ "$(blkid -o value -s LABEL "$DATA")" = data ] && mount -t ext4 "$DATA" /run/tr-data; then
+        [ -d /run/tr-data/lib/thingrevived ] && keep=1
+        umount /run/tr-data
+    fi
+    if [ -n "$keep" ]; then echo "keeping the settings of the version before"; else wipefs -aq "$DATA"; fi
 fi
 
 # "Erase and start over" leaves a note in the boot settings; it is acted on once

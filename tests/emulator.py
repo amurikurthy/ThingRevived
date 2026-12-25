@@ -14,7 +14,8 @@ p.add_argument("disk"); p.add_argument("out")
 p.add_argument("--seconds", type=int, default=60)
 p.add_argument("--env", action="append", default=[])
 p.add_argument("--serial", help="socket of a radio stand-in")
-p.add_argument("--script", help="lines of: wait N | shot NAME | key NAME [ms] | touch X Y | until TEXT N")
+p.add_argument("--script", help="lines of: wait N | shot NAME | key NAME [ms] | touch X Y | drag X Y X Y | until TEXT N")
+p.add_argument("--keep", action="store_true", help="write to the disk file itself, so that a later start finds what this one saved")
 p.add_argument("--extra", default="", help="more words for the kernel command line")
 a = p.parse_args()
 out = pathlib.Path(a.out); out.mkdir(parents=True, exist_ok=True)
@@ -28,7 +29,7 @@ qmp = out / "qmp.sock"
 if qmp.exists(): qmp.unlink()
 log = open(out / "console.log", "w")
 cmd = ["qemu-system-aarch64", "-M", "virt", "-cpu", "cortex-a53", "-smp", "4", "-m", "512", "-accel", "tcg,thread=multi", "-display", "none", "-kernel", str(out / "Image"), "-append", line,
-       "-drive", f"file={a.disk},format=raw,if=none,id=d,snapshot=on", "-device", "virtio-blk-device,drive=d",
+       "-drive", f"file={a.disk},format=raw,if=none,id=d,snapshot={'off' if a.keep else 'on'}", "-device", "virtio-blk-device,drive=d",
        "-global", "virtio-mmio.force-legacy=false", "-device", "virtio-gpu-device,xres=480,yres=800", "-device", "virtio-keyboard-device", "-device", "virtio-multitouch-device",
        "-netdev", "user,id=n", "-device", "virtio-net-device,netdev=n", "-serial", "stdio", "-qmp", f"unix:{qmp},server=on,wait=off"]
 if a.serial: cmd += ["-chardev", f"socket,id=bt,path={a.serial}", "-device", "virtio-serial-device", "-device", "virtconsole,chardev=bt"]
@@ -57,13 +58,18 @@ def shot(name):
 def key(k, ms=60):
     ev = lambda d: [{"type": "key", "data": {"down": d, "key": {"type": "qcode", "data": k}}}]
     ask("input-send-event", events=ev(True)); time.sleep(ms / 1000); ask("input-send-event", events=ev(False))
-def touch(x, y):
+def touch(x, y, x2=None, y2=None, seconds=0.3):
     # screen place (800x480 as seen) to the panel's own axes: the panel is turned a quarter clockwise
-    px, py = 479 - y, x
     ab = lambda axis, v, size: {"type": "mtt", "data": {"type": "data", "slot": 0, "tracking-id": 1, "axis": axis, "value": int(v * 0x7fff / size)}}
-    ask("input-send-event", events=[{"type": "mtt", "data": {"type": "begin", "slot": 0, "tracking-id": 1, "axis": "x", "value": 0}}, ab("x", px, 480), ab("y", py, 800)])
-    time.sleep(0.12)
-    ask("input-send-event", events=[{"type": "mtt", "data": {"type": "end", "slot": 0, "tracking-id": -1, "axis": "x", "value": 0}}])
+    mark = lambda kind, i: {"type": "mtt", "data": {"type": kind, "slot": 0, "tracking-id": i, "axis": "x", "value": 0}}
+    place = lambda x, y: [ab("x", 479 - y, 480), ab("y", x, 800)]
+    ask("input-send-event", events=[mark("begin", 1)] + place(x, y))
+    if x2 is None: time.sleep(0.12)
+    else:
+        n = int(seconds * 60)
+        for i in range(1, n + 1): ask("input-send-event", events=place(x + (x2 - x) * i / n, y + (y2 - y) * i / n)); time.sleep(1 / 60)
+    time.sleep(0.15 if x2 is not None else 0)  # held still, so the page does not fly on
+    ask("input-send-event", events=[mark("end", -1)])
 
 
 ok = True
@@ -76,6 +82,7 @@ for st in steps:
     elif w[0] == "shot": shot(w[1])
     elif w[0] == "key": key(w[1], int(w[2]) if len(w) > 2 else 60)
     elif w[0] == "touch": touch(int(w[1]), int(w[2]))
+    elif w[0] == "drag": touch(*map(int, w[1:5]))
     elif w[0] == "until":
         text, limit = " ".join(w[1:-1]), time.time() + float(w[-1])
         while time.time() < limit and text not in (out / "console.log").read_text(errors="replace"): time.sleep(0.5)

@@ -8,8 +8,11 @@ ThingRevived's own code (`app/`, `docs/`, build scripts) is GPL-3.0-only. See `L
 | Linux 7.0.2 | [kernel.org stable](https://github.com/gregkh/linux) | GPL-2.0 |
 | Bootloader (built, not copied here) | [superbird-uboot](https://github.com/ThingLabsOSS/superbird-uboot) by ThingLabsOSS | GPL-2.0-or-later |
 | Boot image signing tool (fetched at build time) | [superbird-fip-tools](https://github.com/ThingLabsOSS/superbird-fip-tools) by ThingLabsOSS | MIT |
-| Interface toolkit | [Slint](https://slint.dev) | GPL-3.0-only option |
+| Interface toolkit; `app/src/kms.rs` follows its linuxkms backend | [Slint](https://slint.dev) | GPL-3.0-only option |
 | Fonts | Inter (OFL-1.1), Droid Sans Fallback (Apache-2.0) | as named |
+
+Asked for while it runs: lyrics from [LRCLIB](https://lrclib.net) and, credited on screen, forecasts by [Open-Meteo](https://open-meteo.com)
+(CC BY 4.0), rain radar by [RainViewer](https://www.rainviewer.com) (personal use), map © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
 
 Ideas, not code, came from [Nocturne](https://github.com/usenocturne/nocturne),
 [WispOS](https://github.com/picovrfbt/WispOS), [Mira](https://github.com/mira-thing/mira-releases)

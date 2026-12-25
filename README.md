@@ -3,8 +3,8 @@
 A fast, standalone music screen for the Spotify Car Thing (superbird). It gets online through your
 phone's Bluetooth tethering, so there is no companion app and nothing to keep running on a computer.
 
-**State: 0.1, never run on a real Car Thing yet.** It is tested against stand-in services and in an
-emulator. See [What is tested](#what-is-tested) before you flash anything.
+**State: 0.1, early.** Version 0.1.0 runs on a real Car Thing with a real phone and Spotify account.
+Each version is tested in an emulator first. See [What is tested](#what-is-tested) before you flash.
 
 | Home | Player | Lyrics |
 |---|---|---|
@@ -13,12 +13,20 @@ emulator. See [What is tested](#what-is-tested) before you flash anything.
 ## What it does
 
 - **Home** with what you played lately, playlists, albums, top artists and the artists you follow
-- **Library**, **search** with an on-screen keyboard, album, playlist and artist pages
+- **Library**, **search**, album, playlist and artist pages
 - **Player** with cover, title, artist, seek, play, back, forward, shuffle, loop, like, queue and
   "play on" for your speakers and computers
 - **Synced lyrics**, with timing you can nudge by 0.1 s for one song or for all of them
-- Knob, press, back, four preset buttons (hold to save what is playing) and a clock screen
-- Weather, automatic brightness, frame rate readout and frame rate test
+- **Weather** with an hourly and five-day forecast, and a rain radar of the last two hours
+- **A bar on top** with the time, the weather and your phone: connected, online, and its battery if the
+  phone shares it over Bluetooth (iPhones do, most Android phones don't)
+- **Quick settings**: pull down from the top, or hold the button on top, for brightness, sleep timer,
+  play and pause
+- **Everything from the knob**: turn to move, press to choose. Hold it on the player to reach every
+  button there. In Settings, press a row, turn to change it, press again to leave
+- Large text and buttons, with nothing to tap behind the knob, and a keyboard that slides up below it
+- Four preset buttons (hold to save what is playing), a clock screen, automatic brightness, and a
+  frame rate readout and test
 
 Without a Spotify link it still works as a Bluetooth screen: song, artist, position, lyrics, covers,
 play, pause, skip and volume for whatever your phone is playing.
@@ -43,7 +51,7 @@ stores nothing and holds none ([source](docs/index.html)). To skip the typing, p
 own copy of the ZIP on your computer:
 
 ```
-python3 tools/personal_zip.py ThingRevived-0.1.0-terbium.zip
+python3 tools/personal_zip.py ThingRevived-0.1.1-terbium.zip
 ```
 
 The result is named `ThingRevived-PERSONAL-…`. Do not share it. Sign-ins are kept on the Car Thing
@@ -51,7 +59,8 @@ only, and Spotify ends them after six months, when you scan again.
 
 ## Flashing
 
-**Read this first.** Flashing replaces everything on the Car Thing.
+**Read this first.** The first flash replaces everything on the Car Thing. Going from one version of
+ThingRevived to the next needs only step 3, and keeps your phone, Spotify link and settings.
 
 ### 1. Make a backup of what is on it now
 
@@ -80,8 +89,7 @@ that has Python. Its page covers the USB driver that Windows needs.
 **What could leave it unable to start:** the second and third steps in the ZIP write the boot loader
 to both boot partitions. If the cable is pulled there, the screen may stay dark. Buttons 1 and 4
 should still bring up the USB mode, because that mode is built into the chip, and then you can flash
-again or go back to stock. The projects this builds on describe it that way. It has not been tried
-with this ZIP.
+again or go back to stock. The projects this builds on describe it that way.
 
 Once it runs, **Settings, Flashing mode** restarts straight into the USB mode, with no buttons.
 
@@ -123,7 +131,7 @@ tests/phone/run.sh …                             # the same image, paired with
 | `app/src/app.rs` | State and behaviour. Runs on the drawing thread and never waits |
 | `app/src/spotify` | Official sign-in (PKCE, no secret) and Web API |
 | `app/src/bt` | Pairing, tethering, song details (AVRCP) and remote keys (HID) |
-| `app/src/{art,lyrics,weather}.rs` | Covers, LRCLIB lyrics, Open-Meteo |
+| `app/src/{art,lyrics,weather,radar}.rs` | Covers, LRCLIB lyrics, Open-Meteo, RainViewer |
 | `os/kernel` | Linux 7.0.2 patches, device tree and options |
 | `os/rootfs` | Files laid over a cut-down Ubuntu 24.04 |
 | `os/scripts` | The build, one step per file |
@@ -135,16 +143,25 @@ tests/phone/run.sh …                             # the same image, paired with
 There is no browser and no desktop underneath. The app draws straight to the panel through the
 open-source driver for the Mali-G31 (Panfrost, OpenGL ES, page flips timed to the screen).
 
+The panel shows 60 pictures a second. While something moves, the app draws up to 120: two for each
+one the panel shows, the second with newer knob and touch input, and the panel gets the newest that
+is finished. That is for a quicker feel, not for more pictures. If the chip can't keep up, it goes
+back to 60 by itself. **Settings, Draw at 120** turns it off.
+
+- The panel is mounted sideways. The app draws upright and turns the finished picture once, because
+  the drawing library works out every letter from its outline again when it draws at an angle
 - Network, picture decoding and storage never run on the drawing thread
 - Presses change the screen first and are sent second
 - Covers arrive at the exact size they are drawn, with corners already cut, so each is one plain
   textured rectangle
 - Long lists only build the rows on screen; the next songs' covers are fetched ahead
+- The graphics chip stays at full speed, so the first movement does not wait for it to wake up
 - Hidden pages are not drawn; the seek bar redraws only when it moves a whole pixel
 
-**Settings, Frame rate readout** shows the graphics chip in use, frames per second, late frames and
-the time from knob to picture. It turns red and says so if drawing ever falls back to software.
-The aims for the 60 Hz panel are below. None has been measured on a Car Thing.
+**Settings, Frame rate readout** shows pictures drawn and shown a second, late ones, the time from
+knob to picture, and what the processor, covers and graphics chip each take. **Frame rate test**
+scrolls the Library and turns pages at 60, then at 120, and shows both. The aims are below. None has
+been measured on a Car Thing.
 
 | Aim | Value |
 |---|---|
@@ -162,9 +179,11 @@ See [docs/TESTED.md](docs/TESTED.md).
 - **Lyrics follow the phone.** Spotify's rules do not let its data be combined with another lyrics
   service, so lyrics are looked up only from the song details your phone sends over Bluetooth.
 - **Sound never plays through the Car Thing.** It has no speaker.
-- **Spotify playlists made by Spotify**, such as Discover Weekly, are not shared with new apps. They
-  still play when started on the phone.
+- **Playlists made by Spotify**, such as Discover Weekly or an artist's radio, don't show apps their
+  songs. Play and Shuffle work, and the page then lists what is playing and what comes next.
 - **Artist pages show albums**, because Spotify removed top songs for apps.
+- **The radar shows what has fallen**, not a forecast: RainViewer's free service covers the last two
+  hours. It is for personal use, and its map comes from OpenStreetMap.
 - **No voice control.** Spotify's rules for apps do not allow it.
 - **Play, skip and volume go out as a Bluetooth remote** when Spotify is not linked. They reached a
   pretend phone; no real phone has been tried.

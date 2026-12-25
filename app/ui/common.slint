@@ -9,12 +9,15 @@ export struct Row { cards: [Card] }
 export struct Track { uri: string, title: string, artist: string, time: string, art: image, has-art: bool, current: bool }
 export struct Device { id: string, name: string, kind: string, active: bool }
 export struct Setting { key: string, title: string, note: string, value: string, kind: string, on: bool }
-export struct Day { name: string, icon: string, high: string, low: string }
+export struct Day { name: string, icon: string, high: string, low: string, rain: string }
+export struct Hour { time: string, icon: string, temp: string, rain: string }
 
-export enum Page { setup, home, search, library, detail, settings }
+export enum Page { setup, home, search, library, detail, weather, settings }
 export enum Sheet { none, queue, devices, saver }
 export enum SetupStep { bluetooth, confirm, connecting, link, linking }
 
+// The window is 640 by 384 and drawn one and a quarter times as large (see SCALE in main.rs), so that
+// everything can be read from a car seat away. One size here is 1.25 pixels on the panel.
 export global Theme {
   out property <color> bg: #0a0c0b;
   out property <color> raised: #171b19;
@@ -23,6 +26,10 @@ export global Theme {
   out property <color> dim: #9aa5a0;
   out property <color> faint: #5f6a65;
   out property <color> accent: #ffb454;
+  // The knob covers the panel's right edge from about y 25 to y 200, up to 36 px deep, and a finger
+  // needs room beside it. Nothing to tap goes in this strip; pictures and backgrounds may.
+  out property <length> knob: 70px;
+  out property <length> top: 26px;       // the time and weather line, the same on every screen
   out property <duration> quick: 140ms;
   out property <duration> move: 260ms;
 }
@@ -54,9 +61,9 @@ export global App {
   in-out property <string> title;
   in-out property <string> artist;
   in-out property <string> album;
-  in-out property <image> cover;         // 320 px, corners baked in
-  in-out property <image> cover-small;   // 56 px
-  in-out property <image> cover-mid;     // 150 px
+  in-out property <image> cover;         // corners baked in
+  in-out property <image> cover-small;   
+  in-out property <image> cover-mid;     
   in-out property <bool> has-cover;
   in-out property <color> tint: #26302c;
   in-out property <bool> playing;
@@ -98,6 +105,8 @@ export global App {
   in-out property <[Card]> results;
   in-out property <int> result-count;
   in-out property <bool> searching;
+  in-out property <bool> keyboard;
+  in-out property <int> key-sel;
 
   in-out property <[Track]> queue;
   in-out property <int> queue-count;
@@ -111,12 +120,23 @@ export global App {
   in-out property <int> line: -1;
   in-out property <bool> lyrics-synced;
   in-out property <string> lyrics-note;
+  in-out property <string> lyrics-title;   // what the phone says is on; the lines belong to this
+  in-out property <string> lyrics-artist;
   in-out property <bool> sync-mode;
   in-out property <string> sync-label;   // this song
   in-out property <string> sync-total;
 
   in-out property <[Setting]> settings;
   in-out property <int> setting-sel;
+  in-out property <bool> setting-edit;     // the knob holds the value of the selected row
+  in-out property <bool> quick;            // the panel that comes down from the top
+  in-out property <int> quick-sel;
+  in-out property <bool> quick-edit;
+  in-out property <int> bright: 70;
+  in-out property <bool> auto-bright;
+  in-out property <string> sleep-label: "Off";
+  in-out property <bool> phone-on;
+  in-out property <int> phone-battery: -1; // -1: the phone does not say
   in-out property <string> entry-title;  // non-empty: the keyboard edits a setting instead of searching
 
   // status
@@ -126,6 +146,25 @@ export global App {
   in-out property <string> sky;
   in-out property <string> place;
   in-out property <[Day]> days;
+  in-out property <[Hour]> hours;
+  in-out property <string> sky-text;
+  in-out property <string> high-low;
+  in-out property <string> feels;
+  in-out property <string> wind;
+  in-out property <string> humidity;
+  in-out property <string> weather-note;   // shown while there is no weather
+  in-out property <int> weather-part;      // how far down the forecast the knob is, 0 to 2
+  in-out property <int> weather-tab;       // 0 forecast, 1 radar
+  in-out property <image> map;
+  in-out property <bool> has-map;
+  in-out property <image> radar;
+  in-out property <bool> has-radar;
+  in-out property <int> radar-count;
+  in-out property <int> radar-index;
+  in-out property <string> radar-time;
+  in-out property <string> radar-note;
+  in-out property <bool> radar-playing: true;
+  in-out property <string> player-sel;     // the player button that the knob is on
   in-out property <bool> online;
   in-out property <bool> linked: true;     // Spotify is linked: like, seek, queue and devices are there
   in-out property <bool> modes: true;      // shuffle and repeat can be changed
@@ -144,10 +183,20 @@ export global App {
   in-out property <bool> perf-on;
   in-out property <string> perf-a;
   in-out property <string> perf-b;
+  in-out property <int> perf-lines: 1;   // of perf-b
   in-out property <bool> perf-software;
-  in-out property <float> perf-spin;     // drives the frame test
+  in-out property <bool> test-scroll;    // the frame rate test runs down the Library
 
   callback go(Page);
+  callback pick-weather(int);
+  callback choose-town();
+  callback type-here();
+  callback quick-open(bool);
+  callback quick-bright(int);
+  callback quick-do(int);
+  callback radar-seek(int);
+  callback radar-zoom(int);
+  callback radar-play();
   callback open-card(string);
   callback play-pause();
   callback next();
@@ -159,6 +208,8 @@ export global App {
   callback open-lyrics();
   callback open-sheet(Sheet);
   callback back();
+  callback look(int, int);               // a shelf, and the first card of it on screen
+  callback look-down(int);               // the first shelf on screen
   callback play-context(bool);
   callback play-track(int);
   callback play-queue(int);
@@ -191,10 +242,11 @@ export component IconButton inherits Rectangle {
   in property <length> size: 28px;
   in property <color> fill: transparent;
   in property <bool> dot;
+  in property <bool> focused;
   callback clicked;
-  width: 64px; height: 64px;
+  width: 56px; height: 56px;
   Rectangle {
-    border-radius: self.height / 2;
+    border-radius: self.height / 2; border-width: root.focused ? 3px : 0px; border-color: Theme.accent;
     background: t.pressed ? #ffffff22 : root.fill;
     animate background { duration: Theme.quick; }
   }
@@ -215,7 +267,7 @@ export component Pill inherits Rectangle {
   in property <bool> primary;
   in property <bool> focused;
   callback clicked;
-  height: 52px;
+  height: 48px;
   min-width: l.min-width;
   Rectangle {
     border-radius: self.height / 2;
@@ -224,7 +276,7 @@ export component Pill inherits Rectangle {
     animate background { duration: Theme.quick; }
   }
   l := HorizontalLayout {
-    padding-left: 22px; padding-right: 24px; spacing: 10px; alignment: center;
+    padding-left: 18px; padding-right: 20px; spacing: 8px; alignment: center;
     if root.has-icon: VerticalLayout { alignment: center; Icon { source: root.icon; size: 20px; tone: root.primary ? Theme.bg : Theme.text; } }
     Text { text: root.text; vertical-alignment: center; font-size: 18px; font-weight: 600; color: root.primary ? Theme.bg : Theme.text; }
   }

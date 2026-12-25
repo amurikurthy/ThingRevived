@@ -4,7 +4,7 @@
 One server, one path prefix per service. It checks the sign-in the way Spotify does (PKCE,
 redirect address, no secret) and keeps playback state, so presses in the app have effects.
 """
-import base64, hashlib, io, json, os, random, sys, time, urllib.parse as up
+import base64, hashlib, io, json, os, random, sys, threading, time, urllib.parse as up
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from PIL import Image, ImageDraw, ImageFilter
 
@@ -44,14 +44,29 @@ def art(n):
     return im
 
 
+def png(im): f = io.BytesIO(); im.save(f, "PNG"); return f.getvalue()
+def rain(t, z):
+    im = Image.new("RGBA", (512, 512)); d = ImageDraw.Draw(im); at = (t // 600) % 13 * 14 - 90
+    for i in range(7): d.ellipse([at + i * 52, 90 + i * 40, at + i * 52 + 130, 90 + i * 40 + 90], fill=[(136, 221, 238, 255), (0, 163, 224, 255), (0, 119, 170, 255), (0, 85, 136, 255), (255, 238, 0, 255)][i % 5])
+    return png(im.filter(ImageFilter.GaussianBlur(9)))
+def paper(z, x, y):  # an invented map: land, one lake, roads and a name
+    im = Image.new("RGB", (256, 256), (242, 239, 233)); d = ImageDraw.Draw(im); r = random.Random(x * 1000 + y)
+    if (x + y) % 3 == 0: d.ellipse([40, 30, 230, 200], fill=(170, 211, 223))
+    for i in range(4): d.line([(0, r.randint(0, 255)), (255, r.randint(0, 255))], fill=(232, 146, 162) if i == 0 else (255, 255, 255), width=3)
+    d.text((90, 120), SONGS[(x + y) % 20], fill=(60, 60, 60))
+    return png(im.convert("P", palette=Image.ADAPTIVE))
+
+
 def jpeg(n, size):
     f = io.BytesIO(); art(n).resize((size, size)).save(f, "JPEG", quality=88); return f.getvalue()
 
 
+def real_size(b, size): return b + bytes(max(0, {640: 90_000, 300: 24_000}.get(size, 3_000) - len(b)))  # as heavy as Spotify's own
 def images(n): return [{"url": f"http://{HOST}/img/{n}/{s}.jpg", "width": s, "height": s} for s in (640, 300, 64)]
 def artist(i): return {"type": "artist", "uri": f"spotify:artist:ar{i}", "id": f"ar{i}", "name": ARTISTS[i % 11], "images": images(300 + i)}
 def album(i): return {"type": "album", "uri": f"spotify:album:al{i}", "id": f"al{i}", "name": ALBUMS[i % 24], "artists": [artist(i % 11)], "images": images(i)}
-def playlist(i): return {"type": "playlist", "uri": f"spotify:playlist:pl{i}", "id": f"pl{i}", "name": LISTS[i % 13] + (f" {i // 13 + 1}" if i > 12 else ""), "owner": {"display_name": "You"}, "images": images(100 + i)}
+HIDDEN = 5  # made by Spotify, which plays for apps but does not list its songs
+def playlist(i): return {"type": "playlist", "uri": f"spotify:playlist:pl{i}", "id": f"pl{i}", "name": LISTS[i % 13] + (f" {i // 13 + 1}" if i > 12 else ""), "owner": {"display_name": "Spotify" if i == HIDDEN else "You"}, "images": [{"url": images(100 + i)[0]["url"], "width": None, "height": None}]}
 def track(i, al=None):
     al = i % 24 if al is None else al
     return {"type": "track", "uri": f"spotify:track:t{i}", "id": f"t{i}", "name": SONGS[i % 20], "duration_ms": 214000 if i == 0 else 150000 + i * 7919 % 150000, "artists": [artist(al % 11)], "album": album(al)}
@@ -60,6 +75,10 @@ def track(i, al=None):
 S = dict(track=0, ms=41000, at=time.time(), playing=True, shuffle=False, repeat="off", device="phone", volume={"phone": 40, "pc": 55, "speaker": 30}, saved=set(), context="spotify:album:al0")
 DEV = {"phone": ("My phone", "Smartphone"), "pc": ("Desk computer", "Computer"), "speaker": ("Kitchen speaker", "Speaker")}
 CODES, LOG = {}, []
+# /slow?rate=BYTES_A_SECOND&loss=0.3 makes everything share one thin link that drops pictures halfway
+LINK, WIRE = dict(rate=0, loss=0.0), threading.Lock()
+# /words?wait=SECONDS&fail=1 makes the lyrics service slow, or broken
+WORDS = dict(wait=0.0, fail=0)
 
 
 def device(k): return {"id": k, "name": DEV[k][0], "type": DEV[k][1], "is_active": k == S["device"], "volume_percent": S["volume"][k], "supports_volume": True}
@@ -77,7 +96,15 @@ class H(BaseHTTPRequestHandler):
         else: b = body if isinstance(body, bytes) else json.dumps(body).encode()
         self.send_response(code)
         for k, v in extra: self.send_header(k, v)
-        self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+        self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(b))); self.end_headers()
+        if LINK["rate"]:
+            cut = kind == "image/jpeg" and random.random() < LINK["loss"]
+            for i in range(0, len(b) // 2 if cut else len(b), 2048):
+                with WIRE:
+                    if LINK["rate"]: time.sleep(min(2048, len(b) - i) / LINK["rate"])
+                self.wfile.write(b[i:i + 2048])
+            if cut: self.close_connection = True
+        else: self.wfile.write(b)
     def page(self, q, make, total, path):
         o, l = int(q.get("offset", 0)), int(q.get("limit", 20))
         nxt = f"http://{HOST}/api{path}?limit={l}&offset={o + l}" if o + l < total else None
@@ -86,23 +113,38 @@ class H(BaseHTTPRequestHandler):
         u = up.urlsplit(self.path); q = dict(up.parse_qsl(u.query)); p = u.path; m = self.command
         n = int(self.headers.get("Content-Length") or 0); raw = self.rfile.read(n).decode() if n else ""
         LOG.append(f"{m} {self.path}")
-        if p.startswith("/img/"): _, _, i, s = p.split("/"); return self.send(jpeg(int(i), int(s.split(".")[0])), kind="image/jpeg")
+        if p.startswith("/img/"): _, _, i, s = p.split("/"); s = int(s.split(".")[0]); return self.send(real_size(jpeg(int(i), s), s), kind="image/jpeg")
+        if p == "/slow": LINK.update(rate=int(q["rate"]), loss=float(q["loss"])); random.seed(4); return self.send({})
+        if p == "/words": WORDS.update(wait=float(q["wait"]), fail=int(q["fail"])); return self.send({})
         if p == "/log": return self.send(LOG)
         if p.startswith("/acc/"): return self.accounts(p[4:], q, raw)
         if p.startswith("/api/"):
             if self.headers.get("Authorization") != "Bearer test-access": return self.send({"error": {"status": 401}}, 401)
             return self.api(m, p[4:], q, json.loads(raw) if raw else {})
         if p.startswith("/lrc/"):
+            time.sleep(WORDS["wait"])
+            if WORDS["fail"]: return self.send({"error": "busy"}, 503)
+            other = {"trackName": "Slow Tide", "artistName": "The Tin Harbour", "syncedLyrics": "[00:01.00]Nobody asked for this one", "duration": 176}
+            if "Slow Tide" in q.get("track_name", ""): return self.send([other] if p.endswith("search") else other)  # the wrong version of it
             if "Paper" not in q.get("track_name", ""): return self.send([]) if p.endswith("search") else self.send({"code": 404}, 404)
             assert q["artist_name"] == "Ada Fenn" and self.headers["User-Agent"].startswith("ThingRevived/")
             text = "\n".join(f"[00:{16 + 5 * i:02d}.00]{l}" if 16 + 5 * i < 60 else f"[01:{16 + 5 * i - 60:02d}.00]{l}" for i, l in enumerate(LYRICS))
-            return self.send({"syncedLyrics": text, "duration": 214})
+            hit = {"trackName": "Paper Lanterns", "artistName": "Ada Fenn", "syncedLyrics": text, "duration": 214}
+            return self.send([other, hit] if p.endswith("search") else hit)
         if p.startswith("/mb/"): return self.send({"releases": [{"id": "77", "score": 100}], "recordings": []})
         if p.startswith("/caa/"): return self.send(jpeg(77, 500), kind="image/jpeg")
         if p.startswith("/geo/"): return self.send({"results": [{"name": "Lakeside", "admin1": "Ohio", "latitude": 41.5, "longitude": -82.7}, {"name": "Lakeside", "admin1": "Montana", "latitude": 48.0, "longitude": -114.2}]})
+        if p == "/radar/public/weather-maps.json":
+            now = int(time.time()) // 600 * 600
+            return self.send({"version": "2.0", "generated": now, "host": f"http://{HOST}/tiles", "radar": {"past": [{"time": now - 600 * i, "path": f"/v2/radar/{now - 600 * i}"} for i in range(12, -1, -1)]}})
+        if p.startswith("/tiles/"):
+            f = p.split("/"); assert f[5:7] in (["512", "6"], ["512", "7"]) and f[7] == "41.50" and f[8] == "-82.70" and f[9:] == ["2", "1_1.png"], p
+            return self.send(rain(int(f[4]), int(f[6])), kind="image/png")
+        if p.startswith("/map/"): _, _, z, x, y = p.split("/"); assert self.headers["User-Agent"].startswith("ThingRevived/"); return self.send(paper(int(z), int(x), int(y.split(".")[0])), kind="image/png")
         if p.startswith("/meteo/"):
-            days = [time.strftime("%Y-%m-%d", time.gmtime(time.time() + 86400 * i)) for i in range(4)]
-            return self.send({"timezone": "America/New_York", "current": {"temperature_2m": 30.6, "weather_code": 73, "is_day": 1}, "daily": {"time": days, "weather_code": [73, 3, 61, 0], "temperature_2m_max": [33, 36, 41, 38], "temperature_2m_min": [24, 25, 30, 22]}})
+            days = [time.strftime("%Y-%m-%d", time.gmtime(time.time() + 86400 * i)) for i in range(6)]
+            hours = {"time": [time.strftime("%Y-%m-%dT%H:00", time.gmtime(1798131600 + 3600 * i)) for i in range(9)], "temperature_2m": [30.6, 30, 29, 28, 26, 25, 24, 22, 21], "weather_code": [73, 73, 71, 3, 3, 2, 0, 0, 0], "is_day": [1, 1, 0, 0, 0, 0, 0, 0, 0], "precipitation_probability": [80, 75, 60, 30, 15, 5, 0, 0, 0]}
+            return self.send({"timezone": "America/New_York", "current": {"temperature_2m": 30.6, "apparent_temperature": 22.8, "relative_humidity_2m": 71, "wind_speed_10m": 11.6, "weather_code": 73, "is_day": 1}, "hourly": hours, "daily": {"time": days, "weather_code": [73, 3, 61, 0, 2, 71], "temperature_2m_max": [33, 36, 41, 38, 35, 29], "temperature_2m_min": [24, 25, 30, 22, 20, 15], "precipitation_probability_max": [85, 10, 70, 0, 5, 45]}})
         self.send({"error": "no such path"}, 404)
     do_GET = do_PUT = do_POST = do_DELETE = handle_any
 
@@ -140,7 +182,7 @@ class H(BaseHTTPRequestHandler):
         if p == "/me/player/shuffle": S["shuffle"] = q["state"] == "true"; return self.send()
         if p == "/me/player/repeat": S["repeat"] = q["state"]; return self.send()
         if p == "/me/player/volume": S["volume"][S["device"]] = int(q["volume_percent"]); return self.send()
-        if p == "/me/player/recently-played": return self.send({"items": [{"track": track(i * 3), "context": {"uri": "spotify:playlist:pl3"} if i == 1 else None} for i in range(9)]})
+        if p == "/me/player/recently-played": return self.send({"items": [{"track": track(i * 3), "context": {"uri": f"spotify:playlist:pl{i + 2}"} if i % 2 else None} for i in range(9)]})
         if p == "/me/library/contains": return self.send([q["uris"] in S["saved"]])
         if p == "/me/library": (S["saved"].add if m == "PUT" else S["saved"].discard)(q["uris"]); return self.send({})
         if p == "/me/playlists": return self.send(self.page(q, playlist, 63, p))
@@ -155,6 +197,7 @@ class H(BaseHTTPRequestHandler):
         s = p.strip("/").split("/")
         i = int("".join(c for c in s[1] if c.isdigit())) if len(s) > 1 else 0
         if s[0] == "albums": return self.send(album(i) if len(s) == 2 else self.page(q, lambda k: track(k, i), 11, p))
+        if s == ["playlists", f"pl{HIDDEN}", "items"]: return self.send({"error": {"status": 404, "message": "Resource not found"}}, 404)
         if s[0] == "playlists": return self.send(playlist(i) if len(s) == 2 else self.page(q, lambda k: {"item": track(k)}, 180, p))
         if s[0] == "artists": return self.send(artist(i) if len(s) == 2 else {"items": [album((i + 11 * k) % 24) for k in range(6)], "total": 6})
         self.send({"error": {"status": 404}}, 404)

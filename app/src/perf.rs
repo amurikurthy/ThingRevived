@@ -1,68 +1,61 @@
-//! Frame timing from the renderer itself, for the on-screen readout and the frame test.
+//! What the drawing loop measured, for the on-screen readout and the frame rate test.
 use std::cell::RefCell;
-use std::time::{Duration, Instant};
 
 #[derive(Default)]
-struct Perf { began: Option<Instant>, last: Option<Instant>, gaps: Vec<u32>, draws: Vec<u32>, input: Option<Instant>, answers: Vec<u32>, gpu: String }
+struct Perf { gpu: String, input: Option<u64>, last: u64, drawn: u32, gaps: Vec<u64>, late: u32, cpu: Vec<u64>, gpu_ns: Vec<u64>, uploads: Vec<u64>, answers: Vec<u64> }
 thread_local! { static P: RefCell<Perf> = RefCell::default(); }
+fn with<T>(f: impl FnOnce(&mut Perf) -> T) -> T { P.with(|p| f(&mut p.borrow_mut())) }
 
-#[derive(Default, Debug, PartialEq)]
-pub struct Report { pub gpu: String, pub software: bool, pub frames: usize, pub fps: f32, pub worst_ms: f32, pub late: usize, pub draw_ms: f32, pub answer_ms: f32 }
-
-/// Called when a knob or key event reaches the UI thread.
-pub fn input() { P.with(|p| { p.borrow_mut().input.get_or_insert(Instant::now()); }); }
-
-pub fn attach(w: &slint::Window) {
-    let _ = w.set_rendering_notifier(|state, api| {
-        let now = Instant::now();
-        P.with(|p| {
-            let mut p = p.borrow_mut();
-            match state {
-                slint::RenderingState::RenderingSetup => {
-                    if let slint::GraphicsAPI::NativeOpenGL { get_proc_address } = api {
-                        type GetString = unsafe extern "C" fn(u32) -> *const std::ffi::c_char;
-                        let f = get_proc_address(c"glGetString");
-                        if !f.is_null() {
-                            let s = unsafe { std::mem::transmute::<*const std::ffi::c_void, GetString>(f)(0x1F01) };
-                            if !s.is_null() { p.gpu = unsafe { std::ffi::CStr::from_ptr(s) }.to_string_lossy().into(); }
-                        }
-                        eprintln!("renderer: {}", p.gpu);
-                    }
-                }
-                slint::RenderingState::BeforeRendering => p.began = Some(now),
-                slint::RenderingState::AfterRendering => {
-                    if let Some(b) = p.began.take() { p.draws.push((now - b).as_micros() as u32); }
-                    if let Some(i) = p.input.take() { p.answers.push((now - i).as_micros() as u32); }
-                    if let Some(l) = p.last { let g = now - l; if g < Duration::from_millis(120) { p.gaps.push(g.as_micros() as u32); } }
-                    p.last = Some(now);
-                }
-                _ => {}
-            }
-        });
-    });
+/// Monotonic nanoseconds, the clock that the display and the touch panel stamp their events with.
+pub fn now() -> u64 {
+    let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut t) };
+    t.tv_sec as u64 * 1_000_000_000 + t.tv_nsec as u64
 }
 
-fn median(v: &mut [u32]) -> f32 { if v.is_empty() { return 0.0; } v.sort_unstable(); v[v.len() / 2] as f32 / 1000.0 }
+/// Called when a knob, key or touch event reaches the UI thread.
+pub fn input() { with(|p| { p.input.get_or_insert_with(now); }) }
+/// The first press that the next drawing answers.
+pub fn take_input() -> Option<u64> { with(|p| p.input.take()) }
+pub fn gpu_name(n: &str) { eprintln!("renderer: {n}"); with(|p| p.gpu = n.into()) }
+/// One drawing: processor time in all, and the part of it spent copying pictures to the graphics chip.
+pub fn drawn(cpu: u64, uploads: u64) { with(|p| { p.drawn += 1; p.cpu.push(cpu); p.uploads.push(uploads); }) }
+pub fn gpu(ns: u64) { with(|p| p.gpu_ns.push(ns)) }
+/// A picture reached the panel at `at`; `press` is the first press it answers.
+pub fn shown(at: u64, period: u64, press: Option<u64>) {
+    with(|p| {
+        if let Some(i) = press { p.answers.push(at.saturating_sub(i)); }
+        let g = at.saturating_sub(p.last);
+        p.last = at;
+        // a longer gap means that nothing was moving
+        if g < period * 7 { p.gaps.push(g); if g > period * 3 / 2 { p.late += (g + period / 2) as u32 / period as u32 - 1; } }
+    })
+}
 
-pub fn summarize(gpu: &str, gaps: &mut [u32], draws: &mut [u32], answers: &mut [u32]) -> Report {
-    let total: u64 = gaps.iter().map(|g| *g as u64).sum();
-    let g = gpu.to_lowercase();
+/// Times are milliseconds: the middle one for the knob, and for the rest the one that only 1 in 20 beat.
+#[derive(Default, Debug, Clone, PartialEq)]
+pub struct Report { pub gpu: String, pub software: bool, pub drawn: f32, pub shown: f32, pub late: u32, pub worst: f32, pub cpu: f32, pub gpu_ms: f32, pub uploads: f32, pub answer: f32, pub moving: bool }
+impl Report {
+    pub fn rate(&self) -> String { format!("{:.0} drawn, {:.0} shown a second, {} late, worst {:.0} ms", self.drawn, self.shown, self.late, self.worst) }
+    pub fn cost(&self) -> String { format!("CPU {:.1}   covers {:.1}   GPU {:.1} ms", self.cpu, self.uploads, self.gpu_ms) }
+}
+
+fn at(v: &mut [u64], part: f32) -> f32 { if v.is_empty() { return 0.0; } v.sort_unstable(); v[((v.len() - 1) as f32 * part) as usize] as f32 / 1e6 }
+fn summarize(p: &mut Perf) -> Report {
+    let s = p.gaps.iter().sum::<u64>() as f32 / 1e9;
+    let g = p.gpu.to_lowercase();
+    let per = |n: usize| if s > 0.0 { n as f32 / s } else { 0.0 };
     Report {
-        gpu: gpu.into(), software: gpu.is_empty() || g.contains("llvmpipe") || g.contains("softpipe") || g.contains("swrast"),
-        frames: gaps.len(), fps: if total == 0 { 0.0 } else { gaps.len() as f32 * 1e6 / total as f32 },
-        worst_ms: gaps.iter().max().copied().unwrap_or(0) as f32 / 1000.0,
-        // a 60 Hz panel shows a frame every 16.7 ms; past 25 one was missed
-        late: gaps.iter().filter(|g| **g > 25_000).count(), draw_ms: median(draws), answer_ms: median(answers),
+        gpu: p.gpu.clone(), software: p.gpu.is_empty() || g.contains("llvmpipe") || g.contains("softpipe") || g.contains("swrast"),
+        drawn: per(p.drawn as usize), shown: per(p.gaps.len()), late: p.late, worst: at(&mut p.gaps, 1.0),
+        cpu: at(&mut p.cpu, 0.95), gpu_ms: at(&mut p.gpu_ns, 0.95), uploads: at(&mut p.uploads, 0.95), answer: at(&mut p.answers, 0.5), moving: !p.gaps.is_empty(),
     }
 }
-
 /// Numbers since the last call.
 pub fn take() -> Report {
-    P.with(|p| {
-        let mut p = p.borrow_mut();
-        let p = &mut *p;
-        let r = summarize(&p.gpu, &mut p.gaps, &mut p.draws, &mut p.answers);
-        p.gaps.clear(); p.draws.clear(); p.answers.clear();
+    with(|p| {
+        let r = summarize(p);
+        *p = Perf { gpu: std::mem::take(&mut p.gpu), input: p.input, last: p.last, ..Default::default() };
         r
     })
 }
@@ -76,9 +69,14 @@ mod tests {
     use super::*;
     #[test]
     fn numbers() {
-        let r = summarize("Mali-G31 (Panfrost)", &mut [16_667, 16_667, 33_333], &mut [3000, 5000, 4000], &mut []);
-        assert_eq!((r.frames, r.late, r.software), (3, 1, false));
-        assert!((r.fps - 45.0).abs() < 0.1 && r.draw_ms == 4.0);
-        assert!(summarize("llvmpipe (LLVM 19)", &mut [], &mut [], &mut []).software);
+        const T: u64 = 16_666_667;
+        gpu_name("Mali-G31 (Panfrost)");
+        shown(1_000 * T, T, None);
+        take();
+        for i in [1, 2, 4] { drawn(3_000_000, 0); drawn(5_000_000, 1_000_000); shown((1_000 + i) * T, T, (i == 2).then_some(1_001 * T)); }
+        let r = take();
+        assert!((r.shown - 45.0).abs() < 0.1 && (r.drawn - 90.0).abs() < 0.1, "{r:?}");
+        assert_eq!((r.late, r.software, r.uploads, r.answer.round()), (1, false, 1.0, 17.0));
+        assert!(!take().moving);
     }
 }

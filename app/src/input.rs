@@ -4,7 +4,7 @@ use std::io::Read;
 use std::os::fd::AsRawFd;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Input { Knob(i32), Press, Back, Preset(u8, bool), Top(bool) }
+pub enum Input { Knob(i32), Press(bool), Back, Preset(u8, bool), Top(bool) }
 
 const EV_KEY: u16 = 1;
 const EV_REL: u16 = 2;
@@ -16,7 +16,7 @@ const REL_DIAL: u16 = 7;
 pub fn decode(kind: u16, code: u16, value: i32) -> Option<Input> {
     match (kind, code, value) {
         (EV_REL, REL_HWHEEL | REL_WHEEL | REL_DIAL, v) => Some(Input::Knob(v)),
-        (EV_KEY, 28, 1) => Some(Input::Press),
+        (EV_KEY, 28, v @ (0 | 1)) => Some(Input::Press(v == 1)),
         (EV_KEY, 1, 1) => Some(Input::Back),
         (EV_KEY, 2..=5, v @ (0 | 1)) => Some(Input::Preset((code - 1) as u8, v == 1)),
         (EV_KEY, 50, v @ (0 | 1)) => Some(Input::Top(v == 1)),
@@ -70,6 +70,7 @@ mod tests {
         assert_eq!(decode(EV_KEY, 2, 1), Some(Input::Preset(1, true)));
         assert_eq!(decode(EV_KEY, 5, 0), Some(Input::Preset(4, false)));
         assert_eq!(decode(EV_KEY, 50, 1), Some(Input::Top(true)));
+        assert_eq!(decode(EV_KEY, 28, 0), Some(Input::Press(false)));
         assert_eq!(decode(EV_KEY, 2, 2), None);
         assert_eq!(decode(0, 0, 0), None);
     }

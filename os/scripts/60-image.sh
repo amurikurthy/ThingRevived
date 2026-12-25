@@ -37,6 +37,9 @@ sgdisk -a 2048 \
 put() { dd if="$S/$1.part" of="$D" bs=1M seek="$2" conv=notrunc,sparse status=none; }
 # config stays empty in the disk image and is written by its own step, so a personal build only changes that file
 put env 4; put boot 16; put root 80
+# Ends exactly where "data" begins, so flashing a newer version leaves the phone, the Spotify link and
+# the settings alone. This cuts off the spare partition table, which the first start writes again.
+truncate -s $((80 + ROOT_MIB))M "$D"
 cp "$S/config.part" "$S/config.img"
 cp "$BUILD/superbird-boot.bin" "$S/"
 ln -sfn "$S" "$BUILD/stage"

@@ -4107,15 +4107,22 @@ checksum = "f18aa187839b2bdb1ad2fa35ead8c4c2976b64e4363c386d45ac0f7ee85c9233"
 
 [[package]]
 name = "thingrevived"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-io",
  "base64 0.22.1",
+ "drm",
  "fast_image_resize",
+ "gbm",
+ "glutin",
+ "i-slint-core",
+ "i-slint-renderer-femtovg",
+ "input",
  "jiff",
  "libc",
  "png",
  "qrcodegen",
+ "raw-window-handle",
  "serde",
  "serde_json",
  "sha2",

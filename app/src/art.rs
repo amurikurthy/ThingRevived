@@ -4,9 +4,10 @@
 //! in the pixels. The GPU then does one textured quad per cover: no scaling, no clip layers.
 use crate::net;
 use slint::{Rgba8Pixel, SharedPixelBuffer};
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
 
 pub type Pixels = SharedPixelBuffer<Rgba8Pixel>;
 
@@ -36,12 +37,46 @@ impl Memory {
 }
 
 type Done = Box<dyn FnOnce(Pixels) + Send>;
-#[derive(Default)]
-struct Queue { now: VecDeque<(Want, Done)>, jobs: VecDeque<(Want, Done)> }
 
 /// Who goes first. The song that is playing always does.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Turn { Now, Scrolled, Waiting }
+
+/// One cover that is still wanted. It stays here until it arrives, however often the link drops.
+struct Wanted { turn: Turn, order: i64, tries: u32, after: Instant, busy: bool, done: Vec<Done> }
+#[derive(Default)]
+struct Queue { wanted: HashMap<Want, Wanted>, seen: Vec<Want>, count: i64 }
+impl Queue {
+    /// Playing now, then what is on screen from the top left, then what scrolled by last, then the rest
+    /// of the home page in its order.
+    fn next(&self, now: Instant) -> Result<Want, Option<Instant>> {
+        let rank = |w: &Want, x: &Wanted| match x.turn {
+            Turn::Now => (0, x.order),
+            _ => match (self.seen.iter().position(|s| s == w), x.turn) { (Some(i), _) => (1, i as i64), (None, Turn::Scrolled) => (2, -x.order), _ => (3, x.order) },
+        };
+        let idle = || self.wanted.iter().filter(|(_, x)| !x.busy);
+        match idle().filter(|(_, x)| x.after <= now).min_by_key(|(w, x)| rank(w, x)) {
+            Some((w, _)) => Ok(w.clone()),
+            None => Err(idle().map(|(_, x)| x.after).min()),
+        }
+    }
+    fn add(&mut self, w: Want, turn: Turn, done: Done) {
+        self.count += 1;
+        let order = self.count;
+        let x = self.wanted.entry(w).or_insert_with(|| Wanted { turn, order, tries: 0, after: Instant::now(), busy: false, done: vec![] });
+        if turn != Turn::Waiting && x.turn != Turn::Now { x.turn = turn; x.order = order; }
+        x.done.push(done);
+    }
+    fn failed(&mut self, w: &Want, gone: bool) {
+        if let Some(x) = self.wanted.get_mut(w) {
+            x.busy = false;
+            x.tries += 1;
+            // a song that has been skipped must not hold up the page
+            if x.turn == Turn::Now && x.tries > 3 { x.turn = Turn::Waiting; }
+            x.after = Instant::now() + Duration::from_secs(if gone { 600 } else { (1 << x.tries.min(5)).min(30) });
+        }
+    }
+}
 
 #[derive(Clone)]
 pub struct Art { memory: Arc<Mutex<Memory>>, queue: Arc<(Mutex<Queue>, Condvar)>, trim: Sender<()> }
@@ -49,7 +84,7 @@ pub struct Art { memory: Arc<Mutex<Memory>>, queue: Arc<(Mutex<Queue>, Condvar)>
 impl Art {
     pub fn new() -> Self {
         let (trim, rx) = channel();
-        let a = Art { memory: Default::default(), queue: Arc::new((Mutex::new(Queue::default()), Condvar::new())), trim };
+        let a = Art { memory: Default::default(), queue: Default::default(), trim };
         for n in 0..2 {
             let a = a.clone();
             std::thread::Builder::new().name(format!("art-{n}")).spawn(move || a.work()).unwrap();
@@ -67,40 +102,69 @@ impl Art {
     /// place, so the home page fills from the top.
     pub fn load(&self, w: Want, turn: Turn, done: impl FnOnce(Pixels) + Send + 'static) {
         if w.url.is_empty() { return; }
-        let (m, c) = &*self.queue;
-        let mut q = m.lock().unwrap();
-        let j = (w, Box::new(done) as Done);
-        match turn { Turn::Now => q.now.push_back(j), Turn::Scrolled => q.jobs.push_front(j), Turn::Waiting => q.jobs.push_back(j) }
-        q.jobs.truncate(200);
-        c.notify_one();
+        self.queue.0.lock().unwrap().add(w, turn, Box::new(done));
+        self.queue.1.notify_one();
+    }
+    /// What is on screen, best first. These overtake everything but the song that is playing.
+    pub fn look(&self, seen: Vec<Want>) { self.queue.0.lock().unwrap().seen = seen; }
+    /// The connection is back: ask again now for all that failed.
+    pub fn hurry(&self) {
+        let now = Instant::now();
+        for x in self.queue.0.lock().unwrap().wanted.values_mut() { x.after = now; }
+        self.queue.1.notify_all();
     }
 
     fn work(self) {
+        let (m, c) = &*self.queue;
         loop {
-            let (w, done) = {
-                let (m, c) = &*self.queue;
+            let w = {
                 let mut q = m.lock().unwrap();
-                loop { if let Some(j) = q.now.pop_front().or_else(|| q.jobs.pop_front()) { break j; } q = c.wait(q).unwrap(); }
+                loop {
+                    match q.next(Instant::now()) {
+                        Ok(w) => { if let Some(x) = q.wanted.get_mut(&w) { x.busy = true; } break w; }
+                        Err(None) => q = c.wait(q).unwrap(),
+                        Err(Some(t)) => q = c.wait_timeout(q, t.saturating_duration_since(Instant::now()) + Duration::from_millis(1)).unwrap().0,
+                    }
+                }
             };
-            if let Some(p) = self.cached(&w) { done(p); continue; }
-            match bytes(&w.url).and_then(|b| render(&b, w.size, w.round)) {
-                Ok(p) => { self.memory.lock().unwrap().put(w, p.clone()); done(p); let _ = self.trim.send(()); }
-                Err(e) => eprintln!("art: {e}"),
+            let got = match self.cached(&w) { Some(p) => Ok(p), None => fetch(&w) };
+            match got {
+                Ok(p) => {
+                    self.memory.lock().unwrap().put(w.clone(), p.clone());
+                    let done = m.lock().unwrap().wanted.remove(&w).map(|x| x.done).unwrap_or_default();
+                    for d in done { d(p.clone()); }
+                    let _ = self.trim.send(());
+                }
+                Err((e, gone)) => { eprintln!("art: {e}"); m.lock().unwrap().failed(&w, gone); }
             }
         }
     }
 }
 
+/// The error says whether asking again soon is pointless.
+fn fetch(w: &Want) -> Result<Pixels, (String, bool)> {
+    let b = bytes(&w.url).map_err(|e| { let gone = e.starts_with("status 4"); (e, gone) })?;
+    render(&b, w.size, w.round).map_err(|e| {
+        let _ = std::fs::remove_file(file(&w.url)); // half a picture must not be kept
+        (e, false)
+    })
+}
+
 fn disk() -> std::path::PathBuf { crate::settings::dir().join("art") }
 
-fn bytes(url: &str) -> Result<Vec<u8>, String> {
+fn file(url: &str) -> std::path::PathBuf {
     use sha2::{Digest, Sha256};
-    let name: String = Sha256::digest(url.as_bytes())[..12].iter().map(|b| format!("{b:02x}")).collect();
-    let f = disk().join(name);
+    disk().join(Sha256::digest(url.as_bytes())[..12].iter().map(|b| format!("{b:02x}")).collect::<String>())
+}
+
+fn bytes(url: &str) -> Result<Vec<u8>, String> {
+    let f = file(url);
     if let Ok(b) = std::fs::read(&f) { return Ok(b); }
     let b = net::get_bytes(url, 3 << 20)?;
     let _ = std::fs::create_dir_all(disk());
-    let _ = std::fs::write(&f, &b);
+    // whole or not at all, so pulling the plug never leaves half a picture
+    let t = f.with_extension(format!("{:?}", std::thread::current().id()).replace(|c: char| !c.is_ascii_digit(), ""));
+    if std::fs::write(&t, &b).and_then(|_| std::fs::rename(&t, &f)).is_err() { let _ = std::fs::remove_file(&t); }
     Ok(b)
 }
 
@@ -192,6 +256,22 @@ pub fn find_cover(title: &str, artist: &str, album: &str) -> Result<Option<Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn on_screen_goes_first_and_failures_come_back() {
+        let w = |n: u32| Want { url: n.to_string(), size: 1, round: false };
+        let mut q = Queue::default();
+        for n in 1..=4 { q.add(w(n), Turn::Waiting, Box::new(|_| {})); }
+        q.add(w(5), Turn::Scrolled, Box::new(|_| {}));
+        q.add(w(6), Turn::Scrolled, Box::new(|_| {}));
+        q.add(w(7), Turn::Now, Box::new(|_| {}));
+        q.seen = vec![w(3), w(4)];
+        let mut order = vec![];
+        while let Ok(x) = q.next(Instant::now()) { order.push(x.url.clone()); q.wanted.get_mut(&x).unwrap().busy = true; }
+        assert_eq!(order, ["7", "3", "4", "6", "5", "1", "2"]);
+        q.failed(&w(3), false);
+        let t = q.next(Instant::now()).unwrap_err().unwrap();
+        assert_eq!(q.next(t).unwrap(), w(3));
+    }
     #[test]
     fn rounds_corners_and_keeps_centre() {
         let mut p = Pixels::new(100, 100);

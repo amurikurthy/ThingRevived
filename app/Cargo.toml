@@ -1,16 +1,19 @@
 [package]
 name = "thingrevived"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 license = "GPL-3.0-only"
 description = "Native, standalone music remote for the Spotify Car Thing"
 
 [features]
 # draws the real screens to PNG files, for tests and the README
-shots = ["dep:png"]
+shots = []
 
 [dependencies]
-slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "renderer-femtovg", "renderer-software"] }
+slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2", "renderer-femtovg", "renderer-software"] }
+# Slint's own parts, for sharing covers on the graphics chip and for src/kms.rs. They change with every
+# release, so these three go up together.
+i-slint-core = "=1.19.1"
 libc = "0.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -23,13 +26,18 @@ sha2 = "0.10"
 base64 = "0.22"
 jiff = "0.2"
 async-io = "2"
-png = { version = "0.18", optional = true }
+png = "0.18"
 
 [target.'cfg(target_arch = "aarch64")'.dependencies]
-slint = { version = "1.19", default-features = false, features = ["backend-linuxkms-noseat"] }
+i-slint-renderer-femtovg = { version = "=1.19.1", features = ["opengl"] }
+drm = "0.14"
+gbm = { version = "0.18", default-features = false, features = ["drm-support"] }
+glutin = { version = "0.32", default-features = false, features = ["egl", "libloading"] }
+raw-window-handle = "0.6"
+input = "0.10"
 
 [build-dependencies]
-slint-build = "1.19"
+slint-build = "=1.19.1"
 
 [profile.release]
 opt-level = 3

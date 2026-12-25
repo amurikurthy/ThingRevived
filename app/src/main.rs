@@ -5,10 +5,14 @@ mod art;
 mod bt;
 mod device;
 mod input;
+#[cfg(target_arch = "aarch64")]
+mod kms;
 mod lyrics;
 mod models;
 mod net;
+mod pace;
 mod perf;
+mod radar;
 mod settings;
 #[cfg(feature = "shots")]
 mod shots;
@@ -17,13 +21,18 @@ mod weather;
 
 slint::include_modules!();
 
+/// Pixels of the panel for one unit in app/ui. The panel is small and seen from a distance, so
+/// everything is drawn larger; the window there is 800 by 480 divided by this.
+pub const SCALE: f32 = 1.25;
+
 fn main() {
     #[cfg(feature = "shots")]
     return shots::run();
     #[cfg(not(feature = "shots"))]
     {
+        #[cfg(target_arch = "aarch64")]
+        kms::Kms::install().expect("no display");
         let w = MainWindow::new().expect("no display");
-        perf::attach(w.window());
         app::start(&w, true);
         input::start(|i| app::ui(move |s| s.input(i)));
         // the service manager marks this boot good once the first picture is up

@@ -34,6 +34,13 @@ pub fn get_bytes(url: &str, limit: usize) -> Result<Vec<u8>, String> {
     Ok(v)
 }
 
+/// For answers that are only worth having soon.
+pub fn get_json_within(url: &str, secs: u64) -> Result<serde_json::Value, String> {
+    let r = agent().get(url).config().timeout_global(Some(Duration::from_secs(secs))).build().call().map_err(|e| e.to_string())?;
+    if r.status() != 200 { return Err(format!("status {}", r.status().as_u16())); }
+    serde_json::from_reader(r.into_body().into_reader().take(4 << 20)).map_err(|e| e.to_string())
+}
+
 pub fn get_json(url: &str) -> Result<serde_json::Value, String> {
     serde_json::from_slice(&get_bytes(url, 4 << 20)?).map_err(|e| e.to_string())
 }

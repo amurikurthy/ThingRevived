@@ -13,4 +13,4 @@ Already in as extras: weather, clock screen, sleep timer, four preset buttons, a
 | 7 | Travel time to home or work | A maps service that needs an account key |
 
 Not possible: voice control (Spotify's rules for apps), sound from the Car Thing (no speaker), and
-playlists that Spotify makes for you, such as Discover Weekly (not shared with apps).
+the full song list of playlists that Spotify makes, such as Discover Weekly (not shown to apps).

@@ -6,12 +6,16 @@ use crate::{Card, Row, Track};
 use slint::{Image, Model, ModelNotify, ModelRc, ModelTracker, VecModel};
 use std::any::Any;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::rc::{Rc, Weak};
 
-pub const CARD: u32 = 148;
-pub const SMALL: u32 = 48;
-pub const RESULT: u32 = 64;
+// In pixels of the panel, exactly as large as the screens draw them.
+pub const CARD: u32 = 165;
+pub const COVER: u32 = 300;
+pub const DETAIL: u32 = 155;
+pub const SMALL: u32 = 60;
+pub const RESULT: u32 = 60;
+pub const ACROSS: usize = 3;
 
 trait Redraw { fn redraw(&self, row: usize); }
 thread_local! {
@@ -26,20 +30,44 @@ fn register(m: Weak<dyn Redraw>) -> u64 {
 /// The picture if it is in memory; otherwise asks for it and redraws the row when it lands.
 fn picture(art: &Art, turn: Turn, id: u64, row: usize, w: Want) -> Option<Image> {
     if w.url.is_empty() { return None; }
-    if let Some(p) = art.cached(&w) { return Some(Image::from_rgba8(p)); }
-    art.load(w, turn, move |_| {
-        let _ = slint::invoke_from_event_loop(move || {
-            let m = LIVE.with(|l| l.borrow().get(&id).and_then(Weak::upgrade));
-            if let Some(m) = m { m.redraw(row); }
-        });
-    });
+    if let Some(p) = art.cached(&w) { return Some(named(&w, p)); }
+    art.load(w, turn, move |_| { let _ = slint::invoke_from_event_loop(move || land(id, row)); });
     None
+}
+
+/// A picture with a name of its own, so that every place that shows it shares one copy on the graphics
+/// chip. Slint copies an unnamed one again for each.
+fn named(w: &Want, p: crate::art::Pixels) -> Image {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut h = DefaultHasher::new();
+    w.hash(&mut h);
+    // Slint names built-in pictures by their address; the top bit is never set in one
+    let name = h.finish() as usize | 1 << (usize::BITS - 1);
+    i_slint_core::ImageInner::EmbeddedImage { cache_key: i_slint_core::graphics::ImageCacheKey::EmbeddedData(name), buffer: i_slint_core::graphics::SharedImageBuffer::RGBA8(p) }.into()
+}
+
+thread_local! { static LANDED: RefCell<(VecDeque<(u64, usize)>, slint::Timer)> = RefCell::default(); }
+/// Covers often arrive together. They go on screen one a frame, since each has to be copied to the
+/// graphics chip while a frame is drawn.
+fn land(id: u64, row: usize) {
+    LANDED.with(|l| {
+        let mut l = l.borrow_mut();
+        if !l.0.contains(&(id, row)) { l.0.push_back((id, row)); }
+        if !l.1.running() {
+            l.1.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(16), || {
+                while let Some((id, row)) = LANDED.with(|l| l.borrow_mut().0.pop_front()) {
+                    if let Some(m) = LIVE.with(|l| l.borrow().get(&id).and_then(Weak::upgrade)) { m.redraw(row); return; }
+                }
+                LANDED.with(|l| l.borrow().1.stop());
+            });
+        }
+    });
 }
 
 pub fn card(i: &Item, img: Option<Image>) -> Card {
     Card { uri: i.uri.as_str().into(), title: i.title.as_str().into(), sub: i.sub.as_str().into(), has_art: img.is_some(), art: img.unwrap_or_default(), round: i.kind() == "artist" }
 }
-fn want(i: &Item, size: u32) -> Want { Want { url: if size <= RESULT && !i.art_small.is_empty() && size <= SMALL { i.art_small.clone() } else { i.art.clone() }, size, round: i.kind() == "artist" } }
+pub fn want(i: &Item, size: u32) -> Want { Want { url: if size <= SMALL && !i.art_small.is_empty() { i.art_small.clone() } else { i.art.clone() }, size, round: i.kind() == "artist" } }
 
 pub struct Cards { id: u64, art: Art, size: u32, pub items: RefCell<Vec<Item>>, notify: ModelNotify }
 impl Cards {
@@ -56,7 +84,7 @@ impl Model for Cards {
     fn as_any(&self) -> &dyn Any { self }
 }
 
-/// The library grid, four covers to a row.
+/// The library grid, three covers to a row.
 pub struct Grid { id: u64, art: Art, pub items: RefCell<Vec<Item>>, notify: ModelNotify }
 impl Grid {
     pub fn new(art: &Art, items: Vec<Item>) -> Rc<Self> {
@@ -64,7 +92,7 @@ impl Grid {
     }
     pub fn extend(&self, more: Vec<Item>) {
         let before = self.row_count();
-        let part = self.items.borrow().len() % 4 != 0;
+        let part = self.items.borrow().len() % ACROSS != 0;
         self.items.borrow_mut().extend(more);
         if part { self.notify.row_changed(before - 1); }
         let after = self.row_count();
@@ -74,11 +102,11 @@ impl Grid {
 impl Redraw for Grid { fn redraw(&self, r: usize) { self.notify.row_changed(r); } }
 impl Model for Grid {
     type Data = Row;
-    fn row_count(&self) -> usize { self.items.borrow().len().div_ceil(4) }
+    fn row_count(&self) -> usize { self.items.borrow().len().div_ceil(ACROSS) }
     fn row_data(&self, r: usize) -> Option<Row> {
         let g = self.items.borrow();
-        if r * 4 >= g.len() { return None; }
-        let v: Vec<Card> = g[r * 4..(r * 4 + 4).min(g.len())].iter().map(|i| card(i, picture(&self.art, Turn::Scrolled, self.id, r, want(i, CARD)))).collect();
+        if r * ACROSS >= g.len() { return None; }
+        let v: Vec<Card> = g[r * ACROSS..((r + 1) * ACROSS).min(g.len())].iter().map(|i| card(i, picture(&self.art, Turn::Scrolled, self.id, r, want(i, CARD)))).collect();
         Some(Row { cards: ModelRc::new(VecModel::from(v)) })
     }
     fn model_tracker(&self) -> &dyn ModelTracker { &self.notify }
@@ -132,10 +160,10 @@ mod tests {
     fn items(n: usize) -> Vec<Item> { (0..n).map(|i| Item { uri: format!("spotify:album:{i}"), title: i.to_string(), ..Default::default() }).collect() }
     #[test]
     fn grid_rows() {
-        let g = Grid::new(&Art::new(), items(6));
+        let g = Grid::new(&Art::new(), items(5));
         assert_eq!(g.row_count(), 2);
         assert_eq!(g.row_data(1).unwrap().cards.row_count(), 2);
-        g.extend(items(3));
+        g.extend(items(2));
         assert_eq!((g.row_count(), g.row_data(2).unwrap().cards.row_count()), (3, 1));
         assert!(g.row_data(3).is_none());
     }

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Opens the ZIP with Terbium's own code, then walks its flashing steps against a pretend device.
-# usage: check.sh ThingRevived-….zip
+# usage: [OVER=used-disk.img] check.sh ThingRevived-….zip
 set -eu
 ZIP=$(realpath "$1"); HERE=$(cd "$(dirname "$0")" && pwd)
 W=${TERBIUM_WORK:-/var/tmp/thingrevived-terbium}; REV=419da73c8f6f9103e52fa64bf64db7408522c183
