@@ -416,7 +416,7 @@ impl State {
         let u = url.clone();
         self.later("cover", 1200, move |s| if s.shown_art == u { s.on(|a| a.set_has_cover(false)); });
         let art = self.art.clone();
-        self.art.load(big, Turn::Now, move |b| art.load(small, Turn::Now, move |sm| ui(move |s| if s.shown_art == url { s.timers.remove("cover"); s.put_cover(b, sm); })));
+        self.art.load(big, Turn::Now, move |b| art.load(small, Turn::Now, move |sm| ui(move |s| if s.shown_art == url && b.width() == px(cover()) { s.timers.remove("cover"); s.put_cover(b, sm); })));
     }
     fn put_cover(&mut self, big: art::Pixels, small: art::Pixels) {
         let (r, g, b) = art::tint(&small);
@@ -1820,6 +1820,13 @@ impl State {
     }
     /// For the tour, which looks at every size. It isn't kept.
     pub fn try_size(&mut self, n: usize) { self.settings.size = n; self.set_size(); }
+    /// For the tests: another size while a cover is still on its way.
+    #[cfg(feature = "shots")]
+    pub fn try_size_early(&mut self, n: usize) {
+        let was = self.shown_art.clone();
+        if let Some(i) = self.cache.albums.iter().rev().find(|i| !i.art.is_empty() && i.art != was) { let u = i.art.clone(); self.on(|a| a.set_has_cover(false)); self.show_cover(u); }
+        self.try_size(n);
+    }
     fn set_size(&mut self) {
         models::set_size(self.settings.size);
         let Some(w) = self.window.upgrade() else { return };
@@ -1831,8 +1838,9 @@ impl State {
         use slint::platform::WindowEvent;
         let _ = w.window().dispatch_event_with_result(WindowEvent::ScaleFactorChanged { scale_factor: k });
         let _ = w.window().dispatch_event_with_result(WindowEvent::Resized { size: slint::LogicalSize::new(width, height) });
-        // the pictures in memory have the size before
-        self.shown_art.clear();
+        // every picture is made for one size
+        let art = std::mem::take(&mut self.shown_art);
+        if !art.is_empty() { self.show_cover(art); }
         self.show_home();
         let t = self.tab();
         if t < 3 { self.show_tab(t); }

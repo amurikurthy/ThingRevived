@@ -717,6 +717,12 @@ fn gallery(r: &mut Rig, which: &str) {
         let size = models::SCALES[n as usize].0.replace(' ', "-").to_lowercase();
         app::ui(move |s| s.try_size(n as usize));
         r.run(900);
+        let fits = |a: &App| a.get_has_cover() && a.get_cover().size().width == models::px(models::cover());
+        r.check("the song's cover comes in this size", fits);
+        let (one, other) = (n as usize, (n as usize + 1) % 4);
+        app::ui(move |s| { s.try_size(other); s.try_size_early(one); });
+        r.run(100);
+        r.check("also when the size changes while a cover loads", fits);
         knob(r, &size);
         let name = |s: &str| format!("{size}-{s}");
         let app = r.app.clone_strong();

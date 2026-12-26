@@ -78,7 +78,7 @@ APP = os.environ.get("APP") == "1"
 UUID = "7d1f7c3a-5e0b-4d57-9a39-6b1d2c0e8f42"
 class App(dbus.service.Object):
     """The app's end of its channel. BlueZ looks its number up on the Car Thing, as Android does."""
-    open = False
+    open, closed = False, 0
     @dbus.service.method("org.bluez.Profile1", in_signature="oha{sv}")
     def NewConnection(self, dev, fd, props):
         car = socket.socket(fileno=fd.take()); car.setblocking(True); say("app: channel open"); self.open = True
@@ -91,7 +91,7 @@ class App(dbus.service.Object):
             for x in (a, b):
                 try: x.shutdown(socket.SHUT_RDWR)
                 except OSError: pass
-            if self.open: self.open = False; say(f"app: channel closed after {count[0] // 1024} KB")
+            if self.open: self.open = False; self.closed = time.time(); say(f"app: channel closed after {count[0] // 1024} KB")
         threading.Thread(target=pipe, args=(car, app, 0), daemon=True).start(); threading.Thread(target=pipe, args=(app, car, 1), daemon=True).start()
     @dbus.service.method("org.bluez.Profile1", in_signature="o")
     def RequestDisconnection(self, dev): pass
@@ -99,12 +99,14 @@ class App(dbus.service.Object):
     def Release(self): pass
 app = App(bus, "/app")
 def reach(path):
-    """What Android and the app do: nothing until the Car Thing has called, and then open the channel."""
+    """What Android and the app do: nothing until the Car Thing has called, and then open the channel. When it has closed, the app keeps trying for three minutes."""
     if app.open: return True
     if dbus.Interface(bus.get_object("org.bluez", path), "org.freedesktop.DBus.Properties").Get("org.bluez.Device1", "Connected"):
         if not state.get("called"): state["called"] = True; say("the Car Thing called")
         iface(path, "org.bluez.Device1").ConnectProfile(UUID, reply_handler=lambda: None, error_handler=lambda e: say("app: not yet,", e.get_dbus_name().split(".")[-1]), timeout=30)
-    else: state["called"] = False
+    else:
+        state["called"] = False
+        if time.time() - app.closed < 180: iface(path, "org.bluez.Device1").Connect(reply_handler=lambda: None, error_handler=lambda e: None, timeout=30)
     return True
 
 agent = Agent(bus, "/agent")
