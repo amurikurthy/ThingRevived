@@ -76,6 +76,12 @@ next version, which `docs/USB.md` describes.
 | Without linking Spotify: song, cover, lyrics, queue, shuffle, repeat and like through the phone's own player | the same | Pass |
 | The Android app: screens, sign-in, notifications, calls, players, waking Spotify, updates | `phone/test.sh`: the app's own classes on Android 16's code, with Robolectric standing in for the hardware | 15 of 15 pass |
 | The 0.3 app on the 0.2.1 system, started the way `docs/USB.md` says | in the emulator, over its network cable | Starts, draws, and goes through every screen |
+| Flashing the ZIP with Terbium's own code | `tests/terbium/check.sh`, onto a pretend device, empty and with 0.2.1 in use, which then starts in the emulator | Every step runs, it starts, and what was set up in 0.2.1 is kept |
+| Setting it up: pairing, the phone app, home, library | two emulated machines joined by an emulated radio, `tests/phone/run.sh` | Pass, and both find each other again after a restart |
+| An update from the phone app, 0.3.0 to a made-up 0.3.1 | the same, over the emulated Bluetooth, from the row in Settings | 8.3 MB come over, it installs, starts, and the phone is connected again with everything as it was |
+| An update whose app does not start | the same | It is tried twice, and then the version before starts again, with the phone connected |
+| Power lost while an update installs, at four moments, and at two right after | the emulated machine is stopped dead and started again | During it: the old version starts, and a second try works. After it: the new one starts |
+| The recording code for the microphones | in the emulator, on Linux's own sound loop | Opens, and reads at the right pace |
 | No Spotify IDs in the repository, its history or the ZIP | `tools/check_ids.py` | None found |
 
 ## Only a real phone and a real Car Thing can show
