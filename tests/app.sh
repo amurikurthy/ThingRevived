@@ -1,6 +1,7 @@
 #!/bin/sh
 # Runs the whole app against stand-in services, through the phone app's own code and a link as slow as
 # Bluetooth, and saves its screens. No account, no network.   tests/app.sh
+# QUICK=1 only does what a finger does on Home, and the four sizes.
 # BENCH=1 tests/app.sh counts the work of every screen instead. SIZE=0 to 3 picks the size.
 set -eu
 cd "$(dirname "$0")/.."

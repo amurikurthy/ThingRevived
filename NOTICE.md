@@ -9,6 +9,8 @@ ThingRevived's own code (`app/`, `phone/`, `docs/`, build scripts) is GPL-3.0-on
 | Bootloader (built, not copied here) | [superbird-uboot](https://github.com/ThingLabsOSS/superbird-uboot) by ThingLabsOSS | GPL-2.0-or-later |
 | Boot image signing tool (fetched at build time) | [superbird-fip-tools](https://github.com/ThingLabsOSS/superbird-fip-tools) by ThingLabsOSS | MIT |
 | Interface toolkit; `app/src/kms.rs` follows its linuxkms backend | [Slint](https://slint.dev) | GPL-3.0-only option |
+| Slint's FemtoVG renderer with one change, in `app/vendor/femtovg-renderer/` | [Slint](https://slint.dev) | GPL-3.0-only option, texts beside it |
+| Words for swipe typing, `app/src/words.gz` | [SCOWL](http://wordlist.aspell.net) by Kevin Atkinson and others, cut to 70,000 words | free to use and change, `app/src/words.LICENSE` |
 | Fonts | Inter (OFL-1.1), Droid Sans Fallback (Apache-2.0) | as named |
 
 The phone app contains no library. Building and testing it fetches Android's own classes as packed by

@@ -53,16 +53,20 @@ Turning the switch off on the Car Thing closes the login and forgets the keys.
 ## 2. Measure
 
 The app can go through every screen by itself, with a finger that isn't there, and write down how each was
-drawn. It takes about half a minute and works best with music on and the phone connected:
+drawn. It does that at each of the four sizes, which takes about six minutes, and works best with music on
+and the phone connected. `touch` in place of `echo all >` does only the size that is set:
 
 ```
-touch /run/thingrevived/tour; journalctl -u thingrevived -f | grep --line-buffered tour:
+echo all > /run/thingrevived/tour; journalctl -u thingrevived -f | grep --line-buffered tour:
 ```
 
 Each line is one move: pictures drawn and shown a second, how many refreshes of the panel should have had a
 new picture and got none (`late`), the longest wait for one, and what the processor, new covers and the
 graphics chip took, in milliseconds that only 1 drawing in 20 went over. The aim is 60 shown, about 120
-drawn, and none late. The last line adds the late ones up. Run it at each **Size** in Settings.
+drawn, and none late. The last line adds the late ones up.
+
+To see that the microphones work, `touch /run/thingrevived/mic` listens for three seconds and writes down how loud
+it was, ten times a second, as `mic:` lines. It keeps no sound.
 
 To watch it while a person uses it, it can write such numbers down once a second, until the next restart:
 

@@ -3,7 +3,8 @@
 //! layout and state, never speed.
 use crate::bt::{avrcp, BtEvent};
 use crate::input::Input;
-use crate::touch::Finger;
+use crate::touch::{tick, Glass};
+use i_slint_core::input::TouchPhase;
 use crate::{app, models, App, MainWindow, Page, Sheet};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{EventLoopProxy, Platform, PointerEventButton, WindowAdapter, WindowEvent};
@@ -56,23 +57,19 @@ impl Rig {
         let raw: Vec<u8> = b.iter().flat_map(|p| [p.r, p.g, p.b]).collect();
         e.write_header().unwrap().write_image_data(&raw).unwrap();
     }
-    fn tap(&self, x: f32, y: f32) {
-        let position = LogicalPosition::new(x, y);
-        let w = self.app.window();
-        w.dispatch_event(WindowEvent::PointerMoved { position });
-        w.dispatch_event(WindowEvent::PointerPressed { position, button: PointerEventButton::Left });
-        self.run(40);
-        w.dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left });
-        self.run(60);
+    /// A finger that goes through these places, one every 8 ms, after resting for so long on the first.
+    fn finger(&self, rest: u64, way: &[(f32, f32)]) {
+        let (w, mut g) = (self.app.window(), Glass::default());
+        let at = |p: &(f32, f32)| LogicalPosition::new(p.0, p.1);
+        g.event(w, 0, TouchPhase::Started, at(&way[0]), tick());
+        for _ in 0..rest / 8 { self.run(8); g.rest(w, tick()); }
+        for p in &way[1..] { self.run(8); g.event(w, 0, TouchPhase::Moved, at(p), tick()); }
+        self.run(8);
+        g.event(w, 0, TouchPhase::Ended, LogicalPosition::default(), tick());
     }
+    fn tap(&self, x: f32, y: f32) { self.finger(40, &[(x, y)]); self.run(60); }
     fn drag(&self, from: (f32, f32), to: (f32, f32)) {
-        let at = |k: f32| LogicalPosition::new(from.0 + (to.0 - from.0) * k, from.1 + (to.1 - from.1) * k);
-        let w = self.app.window();
-        let mut f = Finger::down(at(0.0));
-        w.dispatch_event(WindowEvent::PointerMoved { position: at(0.0) });
-        w.dispatch_event(WindowEvent::PointerPressed { position: at(0.0), button: PointerEventButton::Left });
-        for i in 1..=8 { w.dispatch_event(WindowEvent::PointerMoved { position: f.moved(at(i as f32 / 8.0)) }); self.run(16); }
-        w.dispatch_event(WindowEvent::PointerReleased { position: f.moved(at(1.0)), button: PointerEventButton::Left });
+        self.finger(0, &(0..=16).map(|i| i as f32 / 16.0).map(|k| (from.0 + (to.0 - from.0) * k, from.1 + (to.1 - from.1) * k)).collect::<Vec<_>>());
         self.run(400);
     }
     /// The middle of a part of the player, or of a key.
@@ -172,6 +169,10 @@ pub fn run() {
     r.check("lyrics don't wait behind the covers", |_| lyrics.is_some_and(|l| l < 4.0));
     r.check("every cover on screen arrives over a thin link that drops", first);
     link(0, 0.0);
+    let row = |a: &App, k: &str| (0..a.get_settings().row_count()).find(|i| a.get_settings().row_data(*i).is_some_and(|r| r.key == k)).unwrap() as i32;
+    let value = |a: &App, k: &str| a.get_settings().row_data(row(a, k) as usize).unwrap().value.to_string();
+    // QUICK=1 goes straight to what a finger does on Home
+    if std::env::var_os("QUICK").is_none() {
     r.check("the playing song is shown", |a| a.get_title() == "Paper Lanterns" && a.get_playing() && a.get_has_cover());
     r.check("the clock is set", |a| !a.get_clock().is_empty());
     r.run(1500);
@@ -357,12 +358,71 @@ pub fn run() {
     r.run(400);
     r.touch("symbols"); r.touch("7");
     r.check("digits", |a| a.get_query() == "Low7");
+    // the cursor: a press puts it between letters, a finger drags it, and typing and deleting happen there
+    let field = |r: &Rig, at: usize| { let all = app::widths(); let _ = r; 16.0 + 54.0 + 60.0 + all[at] };
+    let (cx, cy) = (field(&r, 1), 64.0);
+    r.tap(cx, cy);
+    r.check("a press puts the cursor after the first letter", |a| a.get_query_before() == "L");
+    r.touch("ABC"); r.touch("a");
+    r.check("typing goes in there", |a| a.get_query() == "Laow7");
+    r.shot("search-cursor");
+    r.touch("back");
+    r.check("and so does deleting", |a| a.get_query() == "Low7" && a.get_query_before() == "L");
+    r.finger(40, &[(cx, cy), (field(&r, 2), cy), (field(&r, 3), cy), (field(&r, 4) + 20.0, cy)]);
+    r.check("a finger drags it to the end", |a| a.get_query_before() == "Low7");
+    r.touch("back");
+    r.check("where a letter is taken off", |a| a.get_query() == "Low");
     let (x, y) = r.at("back");
     let w = r.app.window();
     w.dispatch_event(WindowEvent::PointerPressed { position: LogicalPosition::new(x, y), button: PointerEventButton::Left });
     r.run(900);
     w.dispatch_event(WindowEvent::PointerReleased { position: LogicalPosition::new(x, y), button: PointerEventButton::Left });
     r.check("holding delete clears the field", |a| a.get_query().is_empty());
+    // gliding from letter to letter types a word, and offers others
+    let glide = |r: &Rig, word: &str| {
+        let shift = r.a().get_shift();
+        let k: Vec<(f32, f32)> = word.chars().map(|c| r.at(&if shift { c.to_uppercase().to_string() } else { c.to_string() })).collect();
+        let mut way = vec![k[0]];
+        for p in k.windows(2) { for i in 1..=6 { let t = i as f32 / 6.0; way.push((p[0].0 + (p[1].0 - p[0].0) * t, p[0].1 + (p[1].1 - p[0].1) * t + 2.0)); } }
+        r.finger(0, &way);
+    };
+    r.check("the words are there", |_| app::has_words());
+    glide(&r, "summer");
+    r.check("a swipe over the keys types a word", |a| a.get_query() == "Summer" && a.get_guesses().row_count() > 1);
+    r.run(300);
+    glide(&r, "night");
+    r.check("and the next one, with a space", |a| a.get_query() == "Summer night");
+    r.shot("search-glide");
+    r.touch("back");
+    r.check("delete takes the whole word off again", |a| a.get_query() == "Summer ");
+    r.touch("n");
+    r.check("and presses still type letters", |a| a.get_query() == "Summer n" && a.get_guesses().row_count() == 0);
+    r.a().invoke_clear_query();
+    r.run(200);
+    // the microphone key
+    r.touch("mic");
+    r.check("the microphone key listens, and shows the words as they come", |a| a.get_listening() && a.get_heard() == "paper" && a.get_loud() > 0.1);
+    r.shot("search-listening");
+    r.check("the sentence is typed when it is over", |a| !a.get_listening() && a.get_query() == "paper lanterns");
+    r.check("and searched for", |a| a.get_result_count() > 0);
+    r.a().invoke_clear_query();
+    r.run(200);
+    r.touch("mic");
+    r.check("it listens again", |a| a.get_listening());
+    r.touch("L");
+    r.check("until something is typed", |a| !a.get_listening() && a.get_query() == "L");
+    r.run(1500);
+    r.check("and then no words come any more", |a| a.get_query() == "L");
+    r.a().invoke_clear_query();
+    r.run(200);
+    r.touch("L"); r.touch("o"); r.touch("w");
+    r.check("results again", |a| a.get_result_count() > 4 && !a.get_searching());
+    r.run(500);
+    r.finger(0, &[(300.0, 170.0), (301.0, 160.0), (302.0, 145.0), (302.0, 125.0)]);
+    r.check("a scroll puts the keyboard away", |a| !a.get_keyboard() && a.get_page() == Page::Search);
+    r.run(600);
+    r.tap(300.0, 54.0);
+    r.check("and a tap in the field brings it back", |a| a.get_keyboard());
     // the keyboard belongs to Search: whatever leaves it takes the keyboard along
     r.a().invoke_go(Page::Home);
     r.check("leaving Search takes the keyboard away", |a| !a.get_keyboard());
@@ -382,8 +442,6 @@ pub fn run() {
     r.shot("preset");
 
     // settings
-    let row = |a: &App, k: &str| (0..a.get_settings().row_count()).find(|i| a.get_settings().row_data(*i).is_some_and(|r| r.key == k)).unwrap() as i32;
-    let value = |a: &App, k: &str| a.get_settings().row_data(row(a, k) as usize).unwrap().value.to_string();
     r.a().invoke_go(Page::Settings);
     r.shot("settings");
     r.input(Input::Knob(3));
@@ -453,6 +511,55 @@ pub fn run() {
     r.check("a slanted swipe sideways moves the shelf and not the page", |_| { let n = app::seen(); n.0 > x && n.1 == y });
     for _ in 0..2 { r.drag((300.0, below + 90.0), (240.0, below - 120.0)); }
     r.check("a slanted swipe up moves the page", |_| app::seen().1 > y);
+    // the knob goes on from what the finger left on screen
+    }
+    r.a().invoke_go(Page::Home);
+    for _ in 0..2 { r.drag((300.0, 120.0), (300.0, 300.0)); }
+    r.a().set_knob_mode(false); r.a().set_home_shelf(0); r.a().set_home_card(0);
+    r.drag((420.0, 150.0), (120.0, 150.0));
+    r.run(1200);
+    let first = app::first_card(0) as i32;
+    r.input(Input::Knob(1));
+    r.check("the knob starts on the first card in view", |a| first > 0 && a.get_knob_mode() && a.get_home_shelf() == 0 && a.get_home_card() == first);
+    r.input(Input::Knob(1));
+    r.check("and goes on from there", |a| a.get_home_card() == first + 1);
+    r.run(500);
+    r.shot("knob-home");
+    r.tap(400.0, 36.0 + 8.0 + 222.0 + 10.0);
+    r.check("a press beside the cards takes the knob to that shelf", |a| a.get_home_shelf() == 1 && a.get_knob_mode() && a.get_page() == Page::Home);
+    r.a().set_knob_mode(false);
+    for _ in 0..2 { r.drag((300.0, 120.0), (300.0, 300.0)); }
+    // thumbs: arcs, flicks, slow starts and touches that stop something. None of them may open what they are on.
+    let (wide, high) = models::window();
+    let (mx, my) = (wide * 0.6, high * 0.45);
+    let home = |r: &mut Rig, what: &str, across: bool, rest: u64, way: Vec<(f32, f32)>| {
+        r.run(500);
+        r.a().invoke_go(Page::Home);
+        let before = app::seen();
+        r.finger(rest, &way.iter().map(|p| (mx + p.0, my + p.1)).collect::<Vec<_>>());
+        r.run(700);
+        let n = app::seen();
+        r.check(&format!("{what}{}", if n == before { ", but nothing moved" } else { "" }), |a| a.get_page() == Page::Home && (if across { n.0 != before.0 && n.1 == before.1 } else { n.1 != before.1 && n.0 == before.0 }));
+    };
+    let arc = |x: f32, y: f32| (0..=30).map(|i| { let a = i as f32 / 30.0 * 1.5; (x * (1.0 - a.cos()), y * a.sin()) }).collect::<Vec<_>>();
+    home(&mut r, "an arc that starts upward moves the shelf", true, 0, arc(-260.0, -60.0));
+    home(&mut r, "an arc that starts downward moves it back", true, 0, arc(260.0, 60.0));
+    home(&mut r, "a slow start on a card moves the shelf", true, 700, (0..=60).map(|i| (-4.0 * i as f32, 0.7 * i as f32)).collect());
+    home(&mut r, "and back, slower than half a second for the first bit", true, 0, (0..=140).map(|i| (if i < 80 { 0.09 * i as f32 } else { 7.2 + 4.0 * (i - 80) as f32 }, 0.0)).collect());
+    home(&mut r, "a short flick moves the shelf", true, 0, vec![(0.0, 0.0), (-12.0, 2.0), (-40.0, 6.0), (-75.0, 9.0), (-110.0, 11.0)]);
+    let still = |r: &mut Rig, what: &str, rest: u64, way: Vec<(f32, f32)>| { r.finger(rest, &way.iter().map(|p| (mx + p.0, my + p.1)).collect::<Vec<_>>()); r.run(300); r.check(what, |a| a.get_page() == Page::Home); };
+    still(&mut r, "a tiny flick opens nothing", 0, vec![(0.0, 0.0), (-6.0, 1.0), (-15.0, 2.0)]);
+    r.run(1500);
+    r.finger(0, &[(mx, my), (mx + 40.0, my), (mx + 90.0, my), (mx + 150.0, my)]);
+    still(&mut r, "a touch that stops a gliding shelf opens nothing", 20, vec![(0.0, 0.0)]);
+    r.finger(0, &[(mx, my), (mx - 40.0, my), (mx - 90.0, my), (mx - 150.0, my)]);
+    still(&mut r, "nor when it rests there", 400, vec![(0.0, 0.0)]);
+    home(&mut r, "a swipe up or down still moves the page", false, 0, vec![(0.0, 0.0), (3.0, -20.0), (8.0, -60.0), (14.0, -110.0), (20.0, -150.0)]);
+    r.run(3200);
+    r.tap(mx, my);
+    r.check("and a press opens what is under it", |a| a.get_page() != Page::Home || a.get_player_open());
+    r.a().set_player_open(false);
+    r.a().invoke_go(Page::Home);
 
     // every size, with everything on its screen
     for (i, (name, k)) in models::SCALES.iter().enumerate() {
@@ -466,7 +573,7 @@ pub fn run() {
         r.a().invoke_go(Page::Home); r.run(900); r.shot(&format!("{name}-home"));
         r.a().invoke_go(Page::Library); r.run(900); r.shot(&format!("{name}-library"));
         r.a().invoke_go(Page::Weather); r.shot(&format!("{name}-weather"));
-        r.a().invoke_go(Page::Search); r.run(400);
+        r.a().invoke_go(Page::Search); r.run(400); r.a().invoke_clear_query(); r.run(400);
         r.touch("L"); r.touch("o"); r.touch("w");
         r.check("typing at this size", |a| a.get_query() == "Low");
         r.run(900); r.shot(&format!("{name}-search"));

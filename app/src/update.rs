@@ -210,7 +210,8 @@ fn try_install() -> io::Result<String> {
         let (old, new) = (part(what, here), part(what, there));
         let span = to - from;
         copy(&old, &new, &mut |x| say(from + span * 0.4 * x, "Copying the system"))?;
-        if !boot { run("e2fsck", &["-fp", &new]).or_else(|_| run("e2fsck", &["-fy", &new]))?; }
+        // 1 means that it put something right, such as a count left over from the copy being in use
+        if !boot && Command::new("e2fsck").args(["-fy", &new]).status()?.code().is_none_or(|c| c > 1) { return Err(bad("the copy of the system is damaged")); }
         run("mount", &["-t", kind, "-o", "noatime", &new, &mount])?;
         let done = p.apply(boot, at, boot, &mut |x| say(from + span * (0.4 + 0.3 * x), "Putting the new version in place"));
         run("umount", &[&mount])?;

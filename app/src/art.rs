@@ -69,12 +69,14 @@ impl Queue {
         x.done.push(done);
     }
     fn failed(&mut self, w: &Want, gone: bool) {
+        // a hole on the screen is not left there for long
+        let most = if self.seen.contains(w) { 4 } else { 30 };
         if let Some(x) = self.wanted.get_mut(w) {
             x.busy = false;
             x.tries += 1;
             // a song that has been skipped must not hold up the page
             if x.turn == Turn::Now && x.tries > 3 { x.turn = Turn::Waiting; }
-            x.after = Instant::now() + Duration::from_secs(if gone { 600 } else { (1 << x.tries.min(5)).min(30) });
+            x.after = Instant::now() + Duration::from_secs(if gone { 600 } else { (1 << x.tries.min(5)).min(most) });
         }
     }
 }

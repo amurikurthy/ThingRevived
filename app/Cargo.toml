@@ -39,6 +39,10 @@ glutin = { version = "0.32", default-features = false, features = ["egl", "liblo
 raw-window-handle = "0.6"
 input = "0.10"
 
+# the published crate with one change: it can leave cards and rows for the next frame. See its Cargo.toml.
+[patch.crates-io]
+i-slint-renderer-femtovg = { path = "vendor/femtovg-renderer" }
+
 [build-dependencies]
 slint-build = "=1.19.1"
 

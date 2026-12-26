@@ -31,6 +31,8 @@ import thing.revived.core.Trouble;
  */
 public final class Harness implements Phone {
     static volatile Link link;
+    static volatile long stopped;
+    static final Map<Long, Integer> pieces = new HashMap<>();
     final Map<String, String> kept = new ConcurrentHashMap<>();
     final JSONObject phone = new JSONObject();
     final StringBuffer log = new StringBuffer();
@@ -126,6 +128,16 @@ public final class Harness implements Phone {
                         switch (n.getString("news")) {
                             case "hello" -> { h.questions.spotify.setClientId(System.getenv("CLIENT_ID")); link.tell(h.status("hello")); }
                             case "link" -> { try { Thread.sleep(1500); } catch (InterruptedException e) { return; } h.agree(); }
+                            // a speech service that hears "paper lanterns" once 12 pieces have come, in whatever order
+                            case "voice" -> {
+                                if (n.has("stop")) { stopped = n.getLong("id"); return; }
+                                int k; synchronized (h) { if (n.has("pcm")) pieces.merge(n.getLong("id"), 1, Integer::sum); k = pieces.getOrDefault(n.getLong("id"), 0); if (n.has("end") || !n.has("pcm")) return; }
+                                if (java.util.Base64.getDecoder().decode(n.getString("pcm")).length != 3200) throw new AssertionError("a piece of another size");
+                                JSONObject o = new JSONObject().put("news", "heard").put("id", n.getLong("id"));
+                                if (stopped == n.getLong("id")) return;
+                                if (k == 6) link.tell(o.put("text", "paper").put("done", false));
+                                if (k == 30) { link.tell(new JSONObject(o.toString()).put("enough", true)); link.tell(o.put("text", "paper lanterns").put("done", true)); }
+                            }
                             case "unlink" -> h.questions.spotify.unlink();
                             default -> { }
                         }

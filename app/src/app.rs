@@ -5,6 +5,7 @@
 use crate::art::{self, Art, Turn, Want};
 use crate::bt::{avrcp, hid, Bt, BtEvent};
 use crate::device;
+use crate::glide::Words;
 use crate::input::Input;
 use crate::lyrics::{self, Lyrics};
 use crate::keys::{Do, Keys, Shift};
@@ -12,7 +13,7 @@ use crate::models::{self, card, clock, cover, px, want, Cards, Grid, Songs, CARD
 use crate::settings::{load, offset_label, save, Place, Preset, Settings};
 use crate::spotify::{Device as Player, Error, Item, Paged, Playback, Res, Song, Spotify};
 use crate::weather::{self, Weather};
-use crate::{link, perf, touch as finger, update, App, Cap, Theme, Day, Device, Hour, MainWindow, Page, Setting, SetupStep, Sheet, Shelf};
+use crate::{link, perf, touch as finger, update, App, Cap, Dot, Theme, Day, Device, Hour, MainWindow, Page, Setting, SetupStep, Sheet, Shelf};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use slint::{Color, ComponentHandle, Global, Image, Model, ModelRc, Timer, TimerMode, VecModel};
@@ -77,6 +78,11 @@ struct Call { key: String, running: bool, since: Instant }
 #[serde(default)]
 struct Cache { recent: Vec<Item>, playlists: Vec<Item>, albums: Vec<Item>, artists: Vec<Item>, top: Vec<Item> }
 
+impl Cache {
+    /// Every name in the library, for the words that a swipe on the keyboard may mean.
+    fn names(&self) -> Vec<String> { [&self.recent, &self.playlists, &self.albums, &self.artists, &self.top].into_iter().flatten().flat_map(|i| [i.title.clone(), i.sub.clone()]).collect() }
+}
+
 #[derive(Serialize, Deserialize, Clone, PartialEq)]
 struct Heard { title: String, artist: String, art: String }
 
@@ -137,6 +143,15 @@ pub struct State {
     caps: Vec<Cap>,
     /// the key under the finger, and whether holding it has already done something
     typed: bool,
+    /// where a finger has been on the keys, whether it glides, what words there are, what it may have meant,
+    /// and the place and length of the word that was put in
+    way: Vec<(f32, f32)>, gliding: bool, words: Option<Arc<Words>>, guesses: Vec<String>, last_word: Option<(usize, usize)>,
+    /// while it listens: which time this is, and whether the microphones stay on
+    voice: Option<(i64, Arc<AtomicBool>)>,
+    /// where the next letter goes, and how wide the text is up to each
+    cursor: usize, widths: Vec<f32>,
+    /// the shelf that a finger moved last, and for each list the first row on screen and how many fit
+    touched_shelf: Option<i32>, in_view: HashMap<String, (i32, i32)>,
     found: Found,
     /// rows for repairs are shown in Settings
     repairs: bool,
@@ -350,6 +365,17 @@ impl State {
             s.set_queue(q);
         });
     }
+    /// Setting a whole song's lines takes as long as a few pictures. Unless they are waited for, that is left
+    /// for a moment when nothing moves.
+    fn show_lines(&mut self, lines: Vec<slint::SharedString>, synced: bool, tries: u32) {
+        let moving = self.window.upgrade().is_some_and(|w| w.window().has_active_animations());
+        if moving && tries < 15 && self.on(|a| a.get_lyrics_open()) != Some(true) {
+            let key = self.lyrics_key.clone();
+            return self.later("lines", 150, move |s| if s.lyrics_key == key { s.show_lines(lines, synced, tries + 1) });
+        }
+        self.on(|a| { a.set_lyrics_synced(synced); a.set_line_count(lines.len() as i32); a.set_lines(ModelRc::new(VecModel::from(lines))); });
+        self.tick();
+    }
     fn set_queue(&mut self, q: Vec<Song>) {
         self.queue = Songs::new(&self.art, true, q, "");
         let m = self.queue.clone();
@@ -441,9 +467,9 @@ impl State {
                 match r {
                     Ok(Some(l)) => {
                         let lines: Vec<slint::SharedString> = l.lines.iter().map(|x| x.1.as_str().into()).collect();
-                        s.on(|a| { a.set_lyrics_synced(l.synced); a.set_lines(ModelRc::new(VecModel::from(lines.clone()))); a.set_line_count(lines.len() as i32); });
+                        let synced = l.synced;
                         s.lyrics = Some(l);
-                        s.tick();
+                        s.show_lines(lines, synced, 0);
                     }
                     Ok(None) => { s.lyrics_none = true; s.on(|a| a.set_lyrics_note("No lyrics for this song".into())); }
                     Err(e) => {
@@ -952,6 +978,7 @@ impl State {
         }
         if sheet == Sheet::None && player && self.on(|a| !a.get_player_sel().is_empty()) == Some(true) { return self.move_on_player(n); }
         if sheet == Sheet::Saver || (sheet == Sheet::None && player) { return self.turn_volume(n); }
+        if self.on(|a| a.get_knob_mode()) == Some(false) && !(sheet == Sheet::None && self.on(|a| a.get_keyboard()) == Some(true)) && self.catch_up(page, sheet) { return; }
         self.on(|a| a.set_knob_mode(true));
         if sheet == Sheet::None && self.on(|a| a.get_keyboard()) == Some(true) { self.on(|a| a.set_key_sel((a.get_key_sel() + n).rem_euclid(self.caps.len().max(1) as i32))); return; }
         match (sheet, page) {
@@ -977,6 +1004,43 @@ impl State {
             (_, Page::Settings) => { self.on(|a| a.set_setting_sel(step(a.get_setting_sel(), 0, a.get_settings().row_count() as i32))); }
             _ => {}
         }
+    }
+
+    /// After a finger has moved a list, the knob goes on from what is on the screen now, and not from where it was.
+    /// The first step then only shows the place.
+    fn catch_up(&mut self, page: Page, sheet: Sheet) -> bool {
+        let tab = self.tab();
+        let see = |k: &str| self.in_view.get(k).copied().unwrap_or((0, 99));
+        let near = |sel: i32, count: i32, (first, fit): (i32, i32)| (sel >= 0 || first > 0) && count > 0 && !(first..first + fit.max(1)).contains(&sel);
+        let shelves: Vec<i32> = self.shelves.iter().map(|x| x.1 as i32).collect();
+        let (top, touched) = (self.top_shelf as i32, self.touched_shelf.take());
+        let moved = self.on(|a| {
+            let last = |i: i32, n: i32| i.clamp(0, (n - 1).max(0));
+            match (sheet, page) {
+                (Sheet::Queue, _) => { let v = see("queue"); let n = a.get_queue_count(); if !near(a.get_queue_sel(), n, v) { return false; } a.set_queue_sel(last(v.0, n)); }
+                (Sheet::None, Page::Home) => {
+                    let (s, c) = (a.get_home_shelf(), a.get_home_card());
+                    let to = touched.unwrap_or(if (top..top + 2).contains(&s) { s } else { top });
+                    let first = shelves.get(to as usize).copied().unwrap_or(0);
+                    if to == s && (first..first + 4).contains(&c) { return false; }
+                    a.set_home_shelf(to); a.set_home_card(if to == s && (first..first + 4).contains(&c) { c } else { first });
+                }
+                (Sheet::None, Page::Library) if tab < 3 => { let v = see("grid"); let n = a.get_grid_count(); if !near(a.get_grid_sel(), n, v) { return false; } a.set_grid_sel(last(v.0, n)); }
+                (Sheet::None, Page::Library | Page::Detail) => { let v = see("tracks"); let n = a.get_track_count(); if !near(a.get_track_sel(), n, v) { return false; } a.set_track_sel(last(v.0, n)); }
+                (Sheet::None, Page::Search) => { let v = see("results"); let n = a.get_result_count(); if !near(a.get_result_sel(), n, v) { return false; } a.set_result_sel(last(v.0, n)); }
+                (Sheet::None, Page::Settings) => { let v = see("settings"); let n = a.get_settings().row_count() as i32; if !near(a.get_setting_sel(), n, v) { return false; } a.set_setting_sel(last(v.0, n)); }
+                _ => return false,
+            }
+            true
+        }) == Some(true);
+        if moved { self.on(|a| a.set_knob_mode(true)); }
+        moved
+    }
+    /// A press on a shelf beside its cards.
+    fn point(&mut self, i: i32) {
+        let first = self.shelves.get(i as usize).map_or(0, |x| x.1 as i32);
+        self.touched_shelf = None;
+        self.on(|a| { a.set_home_shelf(i); a.set_home_card(first); a.set_knob_mode(true); });
     }
 
     fn press(&mut self) {
@@ -1058,7 +1122,9 @@ impl State {
         let i = Keys::at(&self.caps, x, y);
         let was = self.on(|a| { a.set_knob_mode(false); a.get_key_down() }).unwrap_or(-1);
         match what {
+            1 if self.glides(x, y) => {}
             0 | 1 => {
+                if what == 0 { self.way = vec![(x, y)]; }
                 if what == 1 && (was < 0 || was == i as i32) { return; }
                 // sliding off a key that has done its work does not start another
                 if what == 1 && self.typed { return; }
@@ -1069,10 +1135,128 @@ impl State {
             _ => {
                 self.timers.remove("key");
                 self.on(|a| a.set_key_down(-1));
+                if std::mem::take(&mut self.gliding) { return self.glided(what == 2); }
                 if what == 2 && was >= 0 && !std::mem::take(&mut self.typed) { self.key(was as usize, false); }
             }
         }
     }
+    /// Whether the finger is gliding over the letters rather than pressing one.
+    fn glides(&mut self, x: f32, y: f32) -> bool {
+        if self.typed || self.way.is_empty() || (self.way.len() == 1 && self.on(|a| a.get_key_down()) == Some(-1)) { return false; }
+        self.way.push((x, y));
+        if !self.gliding {
+            let from = self.caps.get(Keys::at(&self.caps, self.way[0].0, self.way[0].1));
+            let far = self.way.windows(2).map(|p| (p[1].0 - p[0].0).hypot(p[1].1 - p[0].1)).sum::<f32>();
+            if far < 1.3 || !from.is_some_and(|c| c.kind.is_empty() && c.label.chars().all(char::is_alphabetic)) { return false; }
+            self.gliding = true;
+            self.timers.remove("key");
+            self.on(|a| a.set_key_down(-1));
+        }
+        let dots: Vec<Dot> = self.way[self.way.len().saturating_sub(12)..].iter().map(|p| Dot { x: p.0, y: p.1 }).collect();
+        self.on(|a| a.set_glide(ModelRc::new(VecModel::from(dots))));
+        true
+    }
+    /// The finger is up: look for the word, away from the drawing.
+    fn glided(&mut self, count: bool) {
+        self.on(|a| a.set_glide(ModelRc::default()));
+        let trail = std::mem::take(&mut self.way);
+        let Some(words) = self.words.clone().filter(|_| count) else { return };
+        let gen = self.generation;
+        self.job(move || {
+            let found = words.read(&trail);
+            ui(move |s| if s.generation == gen { if found.is_empty() { s.show_guesses(vec![]); } else { s.put_word(found, 0); } });
+        });
+    }
+    /// Puts the word where the cursor is, or in place of the one that was put there last.
+    fn put_word(&mut self, words: Vec<String>, i: usize) {
+        let mut q: Vec<char> = self.on(|a| a.get_query().to_string()).unwrap_or_default().chars().collect();
+        let mut at = self.cursor.min(q.len());
+        let capital = match self.last_word.take() {
+            Some((from, long)) if i > 0 => { let c = q.get(from).is_some_and(|c| c.is_uppercase()); q.drain(from..(from + long).min(q.len())); at = from; c }
+            _ => self.keys.shift != Shift::Off,
+        };
+        if at > 0 && !q[at - 1].is_whitespace() { q.insert(at, ' '); at += 1; }
+        let w: Vec<char> = words[i].chars().enumerate().map(|(n, c)| if n == 0 && capital { c.to_ascii_uppercase() } else { c }).collect();
+        if q.len() + w.len() > 60 { return; }
+        let from = at;
+        for c in &w { q.insert(at, *c); at += 1; }
+        if self.keys.shift == Shift::Once { self.keys.shift = Shift::Off; self.show_keys(); }
+        self.typed_text(q.into_iter().collect(), at);
+        self.last_word = Some((from, w.len()));
+        self.show_guesses(words);
+    }
+    fn show_guesses(&mut self, w: Vec<String>) {
+        self.on(|a| a.set_guesses(ModelRc::new(VecModel::from(w.iter().map(|w| w.as_str().into()).collect::<Vec<slint::SharedString>>()))));
+        self.guesses = w;
+    }
+    fn guess(&mut self, i: usize) {
+        let mut w = std::mem::take(&mut self.guesses);
+        if i == 0 || i >= w.len() { return self.show_guesses(vec![]); }
+        w.swap(0, i);
+        // the one that was there stays among them
+        let (first, rest) = (w[0].clone(), w[1..].to_vec());
+        let mut v = vec![first.clone(), first]; v.extend(rest);
+        self.put_word(v, 1);
+        let mut g = std::mem::take(&mut self.guesses); g.remove(0);
+        self.show_guesses(g);
+    }
+
+    // ---- typing by voice --------------------------------------------------------------------
+
+    /// The microphones are on until the phone says that the sentence is over, the key is pressed again, or
+    /// a quarter of a minute has gone. The phone turns what they hear into words.
+    fn listen(&mut self) {
+        let Some(l) = link::current() else { return self.toast("Your phone isn't connected") };
+        let id = jiff::Timestamp::now().as_millisecond();
+        let on = Arc::new(AtomicBool::new(true));
+        self.voice = Some((id, on.clone()));
+        self.on(|a| { a.set_heard("".into()); a.set_loud(0.0); a.set_listening(true); });
+        std::thread::spawn(move || {
+            let mut m = match crate::mic::Mic::open() { Ok(m) => m, Err(e) => { eprintln!("mic: {e}"); return ui(move |s| s.voice_over(id, "The microphones can't be used")); } };
+            let mut n = 0;
+            while n < 150 && on.load(Ordering::Relaxed) {
+                let Ok((sound, loud)) = m.hear() else { break };
+                l.tell(json!({ "news": "voice", "id": id, "n": n, "pcm": crate::mic::text(&sound) }));
+                n += 1;
+                ui(move |s| { s.on(|a| a.set_loud(loud)); });
+            }
+            drop(m);
+            l.tell(json!({ "news": "voice", "id": id, "n": n, "end": true }));
+            // the rest of the words may still come
+            ui(move |s| if s.voice.as_ref().is_some_and(|v| v.0 == id) { s.on(|a| a.set_loud(0.0)); s.later("voice", 9000, move |s| s.voice_over(id, "The phone app gave no words. Is it up to date?")); });
+        });
+    }
+    /// No more sound, but the words are still wanted.
+    fn enough(&mut self) { if let Some(v) = &self.voice { v.1.store(false, Ordering::Relaxed); } }
+    fn stop_listening(&mut self) {
+        self.enough();
+        if let Some(v) = self.voice.take() { if let Some(l) = link::current() { self.job(move || l.tell(json!({ "news": "voice", "id": v.0, "stop": true }))); } }
+        self.timers.remove("voice");
+        self.on(|a| a.set_listening(false));
+    }
+    fn voice_over(&mut self, id: i64, why: &str) { if self.voice.as_ref().is_some_and(|v| v.0 == id) { self.stop_listening(); self.toast(why); } }
+    /// Words from the phone, or why there are none.
+    fn heard(&mut self, v: &Value) {
+        let Some(id) = self.voice.as_ref().map(|v| v.0).filter(|id| v["id"].as_i64() == Some(*id)) else { return };
+        if let Some(e) = v["error"].as_str() {
+            return self.voice_over(id, match e { "permission" => "Allow the microphone in the phone app first", "offline" => "Your phone is offline", _ => "Your phone's speech service didn't answer" });
+        }
+        if v["enough"] == true { return self.enough(); }
+        let text = v["text"].as_str().unwrap_or("").trim().to_string();
+        if v["done"] != true { return self.on(|a| a.set_heard(text.as_str().into())).unwrap_or(()); }
+        self.enough();
+        self.voice = None;
+        self.timers.remove("voice");
+        self.on(|a| a.set_listening(false));
+        if text.is_empty() { return self.toast("I didn't catch that"); }
+        let mut q: Vec<char> = self.on(|a| a.get_query().to_string()).unwrap_or_default().chars().collect();
+        let mut at = self.cursor.min(q.len());
+        let gap = at > 0 && !q[at - 1].is_whitespace();
+        for c in gap.then_some(' ').into_iter().chain(text.chars()) { if q.len() >= 60 { break; } q.insert(at, c); at += 1; }
+        if self.keys.shift == Shift::Once { self.keys.shift = Shift::Off; self.show_keys(); }
+        self.typed_text(q.into_iter().collect(), at);
+    }
+
     /// Delete goes on for as long as it is held; a letter gives the small sign in its corner.
     fn hold_key(&mut self, i: usize, ms: u64) {
         self.later("key", ms, move |s| {
@@ -1088,21 +1272,39 @@ impl State {
         let Some(c) = self.caps.get(i).cloned() else { return };
         let was = self.keys.shift;
         let done = self.keys.press(&c, held);
+        if done == Do::Listen { return if self.voice.is_some() { self.enough() } else { self.listen() }; }
+        self.stop_listening();
+        if !self.guesses.is_empty() { self.show_guesses(vec![]); }
+        let word = self.last_word.take();
         if done == Do::Again || was != self.keys.shift || c.kind == "space" { self.show_keys(); }
-        let mut q = self.on(|a| a.get_query().to_string()).unwrap_or_default();
+        let mut q: Vec<char> = self.on(|a| a.get_query().to_string()).unwrap_or_default().chars().collect();
+        let mut at = self.cursor.min(q.len());
         match done {
-            Do::Again => return,
+            Do::Again | Do::Listen => return,
             Do::Go => { self.put_away(); self.on(|a| a.set_result_sel(if a.get_result_count() > 0 && a.get_knob_mode() { 0 } else { -1 })); return; }
-            Do::Back => if q.pop().is_none() { return; },
-            Do::Type(t) => { if (t == " " && (q.is_empty() || q.ends_with(' '))) || q.chars().count() >= 60 { return; } q.push_str(&t); }
+            // a word that was glided goes as a whole
+            Do::Back => match word { Some((from, long)) if at == from + long => { q.drain(from..at); at = from; } _ => { if at == 0 { return; } at -= 1; q.remove(at); } },
+            Do::Type(t) => { if (t == " " && (at == 0 || q[at - 1] == ' ')) || q.len() >= 60 { return; } for c in t.chars() { q.insert(at, c); at += 1; } }
         }
-        self.typed_text(q);
+        self.typed_text(q.into_iter().collect(), at);
     }
-    fn typed_text(&mut self, q: String) {
+    /// The cursor goes in front of this letter.
+    fn set_cursor(&mut self, at: usize) {
+        self.cursor = at;
+        self.on(|a| { let q = a.get_query(); let q = q.as_str(); a.set_query_length(q.chars().count() as i32); a.set_query_before(q.chars().take(at).collect::<String>().into()); });
+    }
+    /// ... that a finger is nearest to.
+    fn cursor_to(&mut self, x: f32) {
+        let n = self.on(|a| a.get_query().chars().count()).unwrap_or(0);
+        let at = self.widths.iter().take(n + 1).enumerate().min_by(|a, b| (a.1 - x).abs().total_cmp(&(b.1 - x).abs())).map_or(n, |x| x.0);
+        if at != self.cursor { self.set_cursor(at); }
+    }
+    fn typed_text(&mut self, q: String, at: usize) {
         // as on a phone: a new text starts with a capital
         let first = if q.is_empty() { Shift::Once } else { self.keys.shift };
         if first != self.keys.shift { self.keys.shift = first; self.show_keys(); }
         self.on(|a| { a.set_query(q.as_str().into()); a.set_searching(true); a.set_result_sel(-1); });
+        self.set_cursor(at);
         self.generation += 1;
         if q.trim().is_empty() { self.timers.remove("search"); return self.set_results(vec![]); }
         self.later("search", 320, |s| s.search());
@@ -1120,7 +1322,11 @@ impl State {
     fn put_away(&mut self) {
         self.timers.remove("key");
         finger::FREE.store(u32::MAX, Ordering::Relaxed);
-        self.on(|a| { a.set_keyboard(false); a.set_key_down(-1); });
+        (self.gliding, self.last_word) = (false, None);
+        self.stop_listening();
+        self.way.clear();
+        if !self.guesses.is_empty() { self.show_guesses(vec![]); }
+        self.on(|a| { a.set_keyboard(false); a.set_key_down(-1); a.set_glide(ModelRc::default()); });
     }
     fn search(&mut self) {
         let q = self.on(|a| a.get_query().trim().to_string()).unwrap_or_default();
@@ -1143,6 +1349,10 @@ impl State {
     }
     fn type_here(&mut self) {
         self.keys = Keys::default();
+        if self.words.is_none() {
+            let own: Vec<String> = self.cache.names();
+            self.job(move || { let w = Arc::new(Words::new(own.iter().map(String::as_str))); ui(move |s| s.words = Some(w)); });
+        }
         if self.on(|a| a.get_query().is_empty()) == Some(true) { self.keys.shift = Shift::Once; }
         self.show_keys();
         let ((_, h), below) = (models::window(), models::BELOW / models::scale());
@@ -1150,8 +1360,8 @@ impl State {
         finger::FREE.store(top as u32, Ordering::Relaxed);
         self.on(|a| { a.set_key_sel(0); a.set_key_down(-1); a.set_keyboard(true); });
     }
-    fn begin_entry(&mut self) { self.go(Page::Search); self.type_here(); self.entry = true; self.on(|a| { a.set_entry_title("Type your town for the weather".into()); a.set_query("".into()); }); self.set_results(vec![]); }
-    fn end_entry(&mut self) { self.entry = false; self.on(|a| { a.set_entry_title("".into()); a.set_query("".into()); }); self.set_results(vec![]); }
+    fn begin_entry(&mut self) { self.go(Page::Search); self.entry = true; self.on(|a| { a.set_entry_title("Type your town for the weather".into()); a.set_query("".into()); }); self.type_here(); self.set_cursor(0); self.set_results(vec![]); }
+    fn end_entry(&mut self) { self.entry = false; self.on(|a| { a.set_entry_title("".into()); a.set_query("".into()); }); self.set_cursor(0); self.set_results(vec![]); }
     fn pick_place(&mut self, i: usize) {
         let Some(p) = self.places.get(i).cloned() else { return };
         self.toast(&format!("Weather set to {}", p.name));
@@ -1238,7 +1448,11 @@ impl State {
             if r.moving { self.on(|a| { a.set_perf_a(format!("{}{}", if r.software { "NOT ON THE GRAPHICS CHIP   " } else { "" }, r.rate()).into()); a.set_perf_b(format!("{}   knob to picture {:.0} ms   app {} MB", r.cost(), r.answer, perf::memory_mb()).into()); }); }
         }
         // asked for over the USB login
-        if std::fs::remove_file("/run/thingrevived/tour").is_ok() { crate::tour::start(self.window.clone()); }
+        if let Ok(which) = std::fs::read_to_string("/run/thingrevived/tour") {
+            let _ = std::fs::remove_file("/run/thingrevived/tour");
+            crate::tour::start(self.window.clone(), which.trim() == "all", self.settings.size);
+        }
+        if std::fs::remove_file("/run/thingrevived/mic").is_ok() { std::thread::spawn(crate::mic::check); }
         if self.confirm.as_ref().is_some_and(|c| c.1.elapsed() > Duration::from_secs(5)) { self.confirm = None; if page == Page::Settings { self.show_settings(); } }
     }
     fn light(&mut self) {
@@ -1274,6 +1488,7 @@ impl State {
     fn on_app(&mut self, v: Value, blob: Vec<u8>) {
         let text = |k: &str| v[k].as_str().unwrap_or("").to_string();
         match v["news"].as_str().unwrap_or("") {
+            "heard" => self.heard(&v),
             what @ ("hello" | "status") => {
                 if what == "hello" {
                     self.side.app = true;
@@ -1542,6 +1757,8 @@ impl State {
     }
 
     /// Tells the screen how large a unit is, and has every cover made to fit.
+    /// For the tour, which looks at every size. It isn't kept.
+    pub fn try_size(&mut self, n: usize) { self.settings.size = n; self.set_size(); }
     fn set_size(&mut self) {
         models::set_size(self.settings.size);
         let Some(w) = self.window.upgrade() else { return };
@@ -1650,8 +1867,18 @@ pub fn start(w: &MainWindow, bluetooth: bool) {
         side: BtSide::default(), sp: Playback::default(), sp_clock: Clock::default(), hold: None, shown_song: String::new(), shown_art: String::new(), online: false,
         cache: load("library.json"), heard: load("heard.json"), tabs: Default::default(), grid: Grid::new(&art, vec![]), liked: Songs::new(&art, true, vec![], ""), liked_next: None, liked_loaded: false,
         songs: Songs::new(&art, false, vec![], ""), queue: Songs::new(&art, true, vec![], ""), open: None, trail: vec![], generation: 0, results: vec![], places: vec![], entry: false, devices: vec![], waiting: None,
-        lyrics: None, lyrics_key: String::new(), lyrics_busy: false, lyrics_none: false, lyrics_tries: 0, lyrics_turn: Default::default(), lyrics_work: workers(2, "lyrics"), call: None, note: None, keys: Keys::default(), caps: vec![], typed: false, found: load("found.json"), repairs: false, show_perf: false, update: Default::default(), confirm: None, held: None, top_down: None, touched: Instant::now(), sleep: None, log_perf: std::env::var_os("THINGREVIVED_LOG_FRAMES").is_some(), shelves: vec![], top_shelf: 0, screen: device::Screen::default(), weather: Weather::default(), pressed: false, again: HashMap::new(), timers: HashMap::new(), art,
+        lyrics: None, lyrics_key: String::new(), lyrics_busy: false, lyrics_none: false, lyrics_tries: 0, lyrics_turn: Default::default(), lyrics_work: workers(2, "lyrics"), call: None, note: None, keys: Keys::default(), caps: vec![], typed: false, cursor: 0, way: vec![], gliding: false, words: None, guesses: vec![], last_word: None, voice: None, touched_shelf: None, widths: vec![], in_view: HashMap::new(), found: load("found.json"), repairs: false, show_perf: false, update: Default::default(), confirm: None, held: None, top_down: None, touched: Instant::now(), sleep: None, log_perf: std::env::var_os("THINGREVIVED_LOG_FRAMES").is_some(), shelves: vec![], top_shelf: 0, screen: device::Screen::default(), weather: Weather::default(), pressed: false, again: HashMap::new(), timers: HashMap::new(), art,
     };
+    let (a, b) = (w.as_weak(), w.as_weak());
+    finger::home(
+        move |at| a.upgrade().is_some_and(|w| {
+            let (a, (_, h)) = (App::get(&w), models::window());
+            let covered = a.get_player_open() || a.get_quick() || a.get_sheet() != Sheet::None || !a.get_update().is_empty();
+            let top = if a.get_note_shown() || !a.get_call().is_empty() { 80.0 } else { 36.0 };
+            a.get_page() == Page::Home && !covered && at.x > 60.0 && at.y > top && at.y < h - 64.0
+        }),
+        move |on| if let Some(w) = b.upgrade() { App::get(&w).set_across(on); },
+    );
     device::Screen::prepare();
     STATE.with(|s| *s.borrow_mut() = Some(state));
     wire(&app);
@@ -1676,12 +1903,20 @@ pub fn start(w: &MainWindow, bluetooth: bool) {
 #[cfg(feature = "shots")]
 pub fn seen() -> (usize, usize) { STATE.with(|s| s.borrow().as_ref().map_or((0, 0), |s| (s.shelves.iter().map(|x| x.1).sum(), s.top_shelf))) }
 
-fn touch(f: impl FnOnce(&mut State)) { with(|s| { s.touched = Instant::now(); perf::input(); f(s) }) }
+#[cfg(feature = "shots")]
+pub fn first_card(shelf: usize) -> usize { STATE.with(|s| s.borrow().as_ref().and_then(|s| s.shelves.get(shelf).map(|x| x.1)).unwrap_or(0)) }
+#[cfg(feature = "shots")]
+pub fn has_words() -> bool { STATE.with(|s| s.borrow().as_ref().is_some_and(|s| s.words.is_some())) }
+#[cfg(feature = "shots")]
+pub fn widths() -> Vec<f32> { STATE.with(|s| s.borrow().as_ref().map(|s| s.widths.clone()).unwrap_or_default()) }
+
+fn touch(f: impl FnOnce(&mut State)) { if !finger::void() { touched(f); } }
+fn touched(f: impl FnOnce(&mut State)) { with(|s| { s.touched = Instant::now(); perf::input(); f(s) }) }
 
 fn wire(a: &App) {
     a.on_go(|p| touch(|s| s.go(p)));
     a.on_open_card(|u| touch(|s| s.open_uri(&u)));
-    a.on_look(|i, n| with(|s| { if let Some(x) = s.shelves.get_mut(i as usize) { x.1 = n as usize; } s.look() }));
+    a.on_look(|i, n| with(|s| { if let Some(x) = s.shelves.get_mut(i as usize) { x.1 = n as usize; } s.touched_shelf = Some(i); s.look() }));
     a.on_look_down(|i| with(|s| { s.top_shelf = i as usize; s.look() }));
     a.on_play_pause(|| touch(State::play_pause));
     a.on_next(|| touch(|s| s.skip(true)));
@@ -1702,8 +1937,15 @@ fn wire(a: &App) {
     a.on_tracks_near_end(|| with(|s| if s.page() == Page::Library { s.load_liked(false) } else { s.more_songs(false) }));
     a.on_pick_device(|d| touch(|s| s.pick_device(d.into())));
     a.on_pick_setting(|i, d| touch(|s| s.pick_setting(i as usize, d)));
-    a.on_key_touch(|w, x, y| touch(|s| s.key_touch(w, x, y)));
-    a.on_clear_query(|| touch(|s| { s.typed_text(String::new()); if s.on(|a| a.get_keyboard()) != Some(true) { s.type_here(); } }));
+    a.on_key_touch(|w, x, y| { let w = if finger::void() { 3 } else { w }; touched(|s| s.key_touch(w, x, y)) });
+    a.on_guess(|i| touch(|s| s.guess(i.max(0) as usize)));
+    a.on_cut(|s, n| s.chars().take(n.max(0) as usize).collect::<String>().into());
+    a.on_measured(|i, w| with(|s| { let i = i.max(0) as usize; if s.widths.len() <= i { s.widths.resize(i + 1, f32::MAX); } s.widths[i] = w; }));
+    a.on_cursor_to(|x| touch(|s| s.cursor_to(x)));
+    a.on_scrolled(|| touch(|s| { s.on(|a| a.set_knob_mode(false)); if s.on(|a| a.get_keyboard()) == Some(true) { s.put_away(); } }));
+    a.on_in_view(|k, first, fit| with(|s| { s.in_view.insert(k.to_string(), (first, fit)); }));
+    a.on_point(|i| touch(|s| s.point(i)));
+    a.on_clear_query(|| touch(|s| { s.typed_text(String::new(), 0); if s.on(|a| a.get_keyboard()) != Some(true) { s.type_here(); } }));
     a.on_about_held(|| touch(|s| { s.repairs = !s.repairs; s.show_settings(); }));
     a.on_type_here(|| touch(State::type_here));
     a.on_quick_open(|on| touch(|s| s.show_quick(on)));

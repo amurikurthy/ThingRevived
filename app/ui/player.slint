@@ -23,10 +23,12 @@ component LyricsView inherits Rectangle {
     col := VerticalLayout {
       width: f.width; padding-left: 20px; padding-right: Theme.knob; padding-top: 40px; padding-bottom: 210px; spacing: 16px;
       for text[i] in App.lines: line := Text {
-        text: text == "" ? "♪" : text; wrap: word-wrap; font-size: 29px; font-weight: 700; cache-rendering-hint: true;
+        // Each line is drawn once, in white, and then only more or less see-through. Below 1, or Slint would
+        // draw the letters themselves again.
+        text: text == "" ? "♪" : text; wrap: word-wrap; font-size: 29px; font-weight: 700; color: #ffffff;
         property <bool> now: i == App.line;
-        color: !App.lyrics-synced ? #ffffffd8 : self.now ? #ffffff : (i < App.line ? #ffffff66 : #ffffff80);
-        animate color { duration: 200ms; }
+        opacity: !App.lyrics-synced ? 0.85 : self.now ? 0.999 : (i < App.line ? 0.4 : 0.5);
+        animate opacity { duration: 200ms; }
         changed now => { if (self.now && !hold.running) { follow.to(min(0px, -self.y + 84px)); } }
         TouchArea { enabled: App.lyrics-synced; clicked => { App.seek-line(i); } }
       }
@@ -34,13 +36,16 @@ component LyricsView inherits Rectangle {
   }
   hold := Timer { interval: 4s; running: false; triggered => { self.running = false; } }
   follow := Follow { pos <=> f.content-y; }
+  // every line is set as soon as the lyrics come, and not when they slide in
+  property <length> long: col.preferred-height;
+  changed long => { }
   property <int> count: App.line-count;
   changed count => { follow.to(0px); }
   if App.line-count == 0: Text { x: 20px; y: 160px; width: root.width - 20px - Theme.knob; wrap: word-wrap; text: App.lyrics-note; font-size: 22px; font-weight: 600; color: #ffffffb0; }
 
   Rectangle { height: 60px + Theme.top; y: 0px; background: App.tint.darker(0.55); }
   Rectangle {
-    height: 60px; y: Theme.top;
+    height: 60px; y: Theme.top; cache-rendering-hint: true;
     Art { x: 20px; y: 6px; width: 48px; height: 48px; art: App.cover-small; has-art: App.has-cover; }
     Text { x: 80px; y: 8px; width: root.width - 80px - 118px - Theme.knob; text: App.lyrics-title != "" ? App.lyrics-title : App.title; font-size: 18px; font-weight: 700; color: Theme.text; overflow: elide; }
     Text { x: 80px; y: 33px; width: root.width - 80px - 118px - Theme.knob; text: App.lyrics-title != "" ? App.lyrics-artist : App.artist; font-size: 15px; color: #ffffffa0; overflow: elide; }
@@ -54,21 +59,24 @@ export component PlayerView inherits Rectangle {
   property <length> cw: root.width - self.cx - Theme.knob;
   // the controls hang from the bottom of the cover, and the names fill what is left above
   property <length> low: 34px + Theme.cover + 12px;
-  property <bool> passing: lyrics.y != 0px && lyrics.y != root.height;
-  Rectangle { background: @linear-gradient(180deg, App.tint 0%, App.tint.darker(0.7) 100%); }
   property <bool> shown: !(App.lyrics-open && lyrics.y == 0px);
-  // everything but the time, which is all that changes while a song plays
+  // What stays as it is while a song plays is one picture. The colors running into each other are the dearest
+  // thing there is for the graphics chip, so they are in it too. The buttons and the time go on top.
   Rectangle {
     visible: root.shown;
     cache-rendering-hint: true;
+    background: @linear-gradient(180deg, App.tint 0%, App.tint.darker(0.7) 100%);
     Art { x: 20px; y: 34px; width: Theme.cover; height: Theme.cover; art: App.cover; has-art: App.has-cover; }
-    IconButton { x: root.width - Theme.knob - 48px; y: 20px; icon: @image-url("icons/down.svg"); clicked => { App.back(); } }
     Text { x: root.cx; y: 38px; width: root.cw - 56px; text: App.album; font-size: 15px; font-weight: 600; color: #ffffff9a; overflow: elide; }
     property <length> room: root.low - 80px - 46px - 28px - 58px;
     // as large as fits: a long name gets smaller letters, and at last an end in dots
     big := Text { visible: false; width: root.cw; text: name.text; font-size: 28px; font-weight: 700; wrap: word-wrap; }
     name := Text { x: root.cx; y: 58px + max(0px, parent.room - self.preferred-height); width: root.cw; height: min(parent.room, self.preferred-height); text: App.has-track ? App.title : "Nothing playing"; font-size: big.preferred-height > parent.room ? 21px : 28px; font-weight: 700; color: Theme.text; wrap: word-wrap; overflow: elide; vertical-alignment: top; }
     Text { x: root.cx; y: root.low - 152px; width: root.cw; text: App.has-track ? App.artist : "Pick something from Home"; font-size: 20px; color: #ffffffb8; overflow: elide; }
+  }
+  Rectangle {
+    visible: root.shown;
+    IconButton { x: root.width - Theme.knob - 48px; y: 20px; icon: @image-url("icons/down.svg"); clicked => { App.back(); } }
     HorizontalLayout {
       x: root.cx - 10px; y: root.low - 80px; width: root.cw + 10px; height: 80px; alignment: space-between;
       IconButton { height: 80px; width: 48px; icon: @image-url("icons/shuffle.svg"); tone: App.shuffle ? Theme.accent : (App.modes ? Theme.text : #ffffff40); dot: App.shuffle; focused: App.player-sel == "shuffle"; clicked => { App.toggle-shuffle(); } }
@@ -89,7 +97,7 @@ export component PlayerView inherits Rectangle {
       if App.can-queue: IconButton { focused: App.player-sel == "queue"; icon: @image-url("icons/queue.svg"); clicked => { App.open-sheet(Sheet.queue); } }
       Rectangle { horizontal-stretch: 1; }
       Rectangle {
-        width: min(316px, dl.preferred-width); border-radius: 30px; border-width: App.player-sel == "device" ? 3px : 0px; border-color: Theme.accent;
+        width: min(316px, dl.preferred-width); border-radius: 30px; cache-rendering-hint: true; border-width: App.player-sel == "device" ? 3px : 0px; border-color: Theme.accent;
         dl := HorizontalLayout {
           padding-left: 14px; padding-right: 18px; spacing: 10px;
           VerticalLayout { alignment: center; Icon { size: 24px; tone: Theme.accent; source: Icons.device(App.device-kind); } }
@@ -99,9 +107,6 @@ export component PlayerView inherits Rectangle {
       }
       IconButton { focused: App.player-sel == "settings"; icon: @image-url("icons/settings.svg"); clicked => { App.go(Page.settings); } }
     }
-  }
-  Rectangle {
-    visible: root.shown;
     SeekBar { x: root.cx; y: root.low - 126px; width: root.cw; }
     Text { x: root.cx; y: root.low - 99px; text: App.elapsed; font-size: 15px; color: #ffffff9a; }
     Text { x: root.cx; width: root.cw; y: root.low - 99px; text: App.remaining; font-size: 15px; color: #ffffff9a; horizontal-alignment: right; }
@@ -109,7 +114,6 @@ export component PlayerView inherits Rectangle {
   lyrics := LyricsView {
     y: App.lyrics-open ? 0px : root.height; height: root.height;
     visible: self.y < root.height;
-    cache-rendering-hint: root.passing;
     animate y { duration: Theme.move; easing: ease-out; }
   }
 }
@@ -123,20 +127,19 @@ export component MiniPlayer inherits Rectangle {
   Art { x: 10px; y: 9px; width: 48px; height: 48px; art: App.cover-small; has-art: App.has-cover; }
   Text { x: 68px; y: 11px; width: root.width - 310px; text: App.has-track ? App.title : "Nothing playing"; font-size: 18px; font-weight: 600; color: Theme.text; overflow: elide; }
   Text { x: 68px; y: 35px; width: root.width - 310px; text: App.has-track ? App.artist : App.device-name; font-size: 15px; color: Theme.dim; overflow: elide; }
+  }
   HorizontalLayout {
     x: root.width - Theme.knob - 168px; y: 6px; width: 168px; height: 56px; alignment: end;
     if App.can-like: IconButton { icon: App.liked ? @image-url("icons/heart-on.svg") : @image-url("icons/heart.svg"); tone: App.liked ? Theme.accent : Theme.text; clicked => { App.toggle-like(); } }
     IconButton { size: 32px; icon: App.playing ? @image-url("icons/pause.svg") : @image-url("icons/play.svg"); clicked => { App.play-pause(); } }
     IconButton { icon: @image-url("icons/next.svg"); clicked => { App.next(); } }
   }
-  }
 }
 
 export component Sheets inherits Rectangle {
   property <bool> open: App.sheet == Sheet.queue || App.sheet == Sheet.devices;
-  out property <bool> moving: panel.x != root.width && panel.x != root.width - panel.width;
   visible: panel.x < root.width;
-  Rectangle { background: #000000; opacity: root.open ? 0.55 : 0; animate opacity { duration: Theme.move; } }
+  Rectangle { property <float> dark: root.open ? 0.55 : 0; animate dark { duration: Theme.move; } background: #000000.with-alpha(self.dark); }
   TouchArea { clicked => { App.back(); } }
   panel := Rectangle {
     width: min(510px, root.width - 60px); x: root.open ? root.width - self.width : root.width; background: Theme.raised;
@@ -145,6 +148,8 @@ export component Sheets inherits Rectangle {
     Text { x: 16px; y: 30px; text: App.sheet == Sheet.queue ? "Up next" : "Play on"; font-size: 24px; font-weight: 700; color: Theme.text; }
     IconButton { x: parent.width - Theme.knob - 52px; y: 18px; icon: @image-url("icons/close.svg"); clicked => { App.back(); } }
     if App.sheet == Sheet.queue: qf := Flickable {
+      flicked => { App.scrolled(); }
+      changed first => { App.in-view("queue", self.first + 1, floor(self.height / 64px)); }
       y: 74px; height: parent.height - 74px; content-height: App.queue-count * 64px + 20px;
       property <int> at: max(0, floor(-self.content-y / 64px) - 1);
       property <int> first;

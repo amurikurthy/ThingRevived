@@ -11,12 +11,12 @@
 //! The display setup, rotation and touch handling follow Slint's own linuxkms backend 1.19.1.
 use crate::pace::Pace;
 use crate::perf::{self, now};
-use crate::touch::Finger;
+use crate::touch::Glass;
 use drm::control::{connector, crtc, framebuffer, Device as Control, Event, Mode, ModeTypeFlags, PageFlipFlags};
 use gbm::AsRaw;
 use glutin::{config::ConfigTemplateBuilder, context::{ContextApi, ContextAttributesBuilder, PossiblyCurrentContext, Version}, display::{AsRawDisplay, GetGlDisplay}, prelude::*, surface::{Surface, SurfaceAttributesBuilder, WindowSurface}};
 use i_slint_core::api::{LogicalPosition, PhysicalSize, Window};
-use i_slint_core::platform::{EventLoopProxy, InternalEvent, Platform, PlatformError, WindowEvent};
+use i_slint_core::platform::{EventLoopProxy, Platform, PlatformError, WindowEvent};
 use i_slint_core::renderer::Renderer;
 use i_slint_core::window::WindowAdapter;
 use i_slint_renderer_femtovg::{opengl::{OpenGLBackend, OpenGLInterface}, FemtoVGRenderer, FemtoVGRendererExt};
@@ -278,7 +278,12 @@ mod uploads {
     type Part = unsafe extern "C" fn(u32, i32, i32, i32, i32, i32, u32, u32, *const c_void);
     thread_local! { static REAL: Cell<(Option<Image>, Option<Part>)> = const { Cell::new((None, None)) }; static NS: Cell<u64> = const { Cell::new(0) }; }
     fn timed(f: impl FnOnce()) { let t = now(); f(); NS.with(|n| n.set(n.get() + now() - t)); }
-    unsafe extern "C" fn image(a: u32, b: i32, c: i32, d: i32, e: i32, f: i32, g: u32, h: u32, p: *const c_void) { timed(|| REAL.with(|r| (r.get().0.unwrap())(a, b, c, d, e, f, g, h, p))) }
+    /// The renderer fills every new texture with zeros, and then draws or copies over all of it. That is a
+    /// megabyte and more for nothing. Only the letters are kept in one that is filled bit by bit (512 by 512).
+    unsafe extern "C" fn image(a: u32, b: i32, c: i32, d: i32, e: i32, f: i32, g: u32, h: u32, p: *const c_void) {
+        let p = if (d, e) == (512, 512) { p } else { std::ptr::null() };
+        timed(|| REAL.with(|r| (r.get().0.unwrap())(a, b, c, d, e, f, g, h, p)))
+    }
     unsafe extern "C" fn part(a: u32, b: i32, c: i32, d: i32, e: i32, f: i32, g: u32, h: u32, p: *const c_void) { timed(|| REAL.with(|r| (r.get().1.unwrap())(a, b, c, d, e, f, g, h, p))) }
     pub fn watch(name: &CStr, f: *const c_void) -> Option<*const c_void> {
         if f.is_null() { return None; }
@@ -443,6 +448,8 @@ impl Kms {
                 i_slint_core::platform::update_timers_and_animations();
                 let press = perf::take_input();
                 uploads::take();
+                // cards and rows that are new wait for the next drawing once this one has taken so long
+                i_slint_renderer_femtovg::set_layer_deadline(Some(std::time::Instant::now() + std::time::Duration::from_micros(3500)));
                 let buffer = a.screen.draw()?;
                 let ended = now();
                 let fence = a.screen.fence.borrow_mut().take();
@@ -468,7 +475,8 @@ impl Kms {
             }
 
             let timer = i_slint_core::platform::duration_until_next_timer_update().map(|d| d.as_nanos() as u64);
-            let pause = [at.map(|at| at - t), timer].into_iter().flatten().min();
+            let rest = touch.glass.due().map(|d| d.saturating_sub(t));
+            let pause = [at.map(|at| at - t), timer, rest].into_iter().flatten().min();
             let mut fds = [out.card.as_fd().as_raw_fd(), touch.fd(), self.mail.wake.as_raw_fd()].map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 });
             let ts = pause.map(|n| libc::timespec { tv_sec: (n / 1_000_000_000) as _, tv_nsec: (n % 1_000_000_000) as _ });
             unsafe { libc::ppoll(fds.as_mut_ptr(), 3, ts.as_ref().map_or(std::ptr::null(), |t| t), std::ptr::null()) };
@@ -543,13 +551,14 @@ impl input::LibinputInterface for Open {
     fn close_restricted(&mut self, _: OwnedFd) {}
 }
 
-/// Lifting a finger comes without a place, so the last one is kept for each finger.
-struct Touch { lib: input::Libinput, start: u64, last: std::collections::HashMap<u32, (LogicalPosition, Finger)> }
+/// Lifting a finger comes without a place; src/touch.rs knows the last one.
+struct Touch { lib: input::Libinput, glass: Glass }
 impl Touch {
     fn new(start: u64) -> Result<Self, Error> {
         let mut lib = input::Libinput::new_with_udev(Open);
         lib.udev_assign_seat("seat0").map_err(|_| "no input devices")?;
-        Ok(Self { lib, start, last: Default::default() })
+        crate::touch::START.store(start, Ordering::Relaxed);
+        Ok(Self { lib, glass: Glass::default() })
     }
     fn fd(&self) -> i32 { self.lib.as_raw_fd() }
     fn read(&mut self, w: &Window) -> Result<(), Error> {
@@ -566,16 +575,10 @@ impl Touch {
                 TouchEvent::Cancel(e) => (e.slot(), e.time_usec(), None, Cancelled),
                 _ => continue,
             };
-            let slot = slot.unwrap_or(0);
-            let position = match (at, phase) {
-                (Some(p), Started) => { self.last.insert(slot, (p, Finger::down(p))); p }
-                (Some(p), _) => { let Some(l) = self.last.get_mut(&slot) else { continue }; l.0 = l.1.moved(p); l.0 }
-                (None, _) => match self.last.remove(&slot) { Some(l) => l.0, None => continue },
-            };
             perf::input();
-            let event_time = i_slint_core::animations::Instant::from_nanos((us * 1000).saturating_sub(self.start));
-            w.dispatch_event(WindowEvent::internal(InternalEvent::Touch { id: slot as i32, position: i_slint_core::lengths::logical_point_from_api(position), phase, event_time: Some(event_time), history: Default::default() }));
+            self.glass.event(w, slot.unwrap_or(0), phase, at.unwrap_or_default(), us * 1000);
         }
+        self.glass.rest(w, now());
         Ok(())
     }
 }

@@ -11,6 +11,7 @@ mod keys;
 mod kms;
 mod link;
 mod lyrics;
+mod mic;
 mod models;
 mod net;
 #[cfg_attr(not(target_arch = "aarch64"), allow(dead_code))]
@@ -22,6 +23,7 @@ mod settings;
 mod shots;
 mod spotify;
 mod touch;
+mod glide;
 mod tour;
 mod update;
 mod weather;

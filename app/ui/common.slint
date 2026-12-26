@@ -5,13 +5,13 @@ import "./fonts/Inter-Bold.otf";
 
 export struct Card { uri: string, title: string, sub: string, art: image, has-art: bool, round: bool }
 export struct Shelf { title: string, cards: [Card] }
-export struct Row { cards: [Card] }
 export struct Track { uri: string, title: string, artist: string, time: string, art: image, has-art: bool, current: bool }
 export struct Device { id: string, name: string, kind: string, active: bool }
 export struct Setting { key: string, title: string, note: string, value: string, kind: string, on: bool }
 export struct Day { name: string, icon: string, high: string, low: string, rain: string }
 export struct Hour { time: string, icon: string, temp: string, rain: string }
 // A key of the keyboard. Places are in keys: ten to a row.
+export struct Dot { x: float, y: float }
 export struct Cap { label: string, hint: string, kind: string, x: float, w: float, row: int }
 
 export enum Page { setup, home, search, library, detail, weather, settings }
@@ -63,6 +63,7 @@ export global App {
   in-out property <Sheet> sheet: Sheet.none;
   in-out property <bool> player-open;
   in-out property <bool> lyrics-open;
+  in property <bool> across;              // a finger is swiping along a shelf
   in-out property <bool> knob-mode;      // show the focus ring only while the knob is in use
 
   // now playing
@@ -92,7 +93,7 @@ export global App {
   in-out property <int> home-shelf;
   in-out property <int> home-card;
   in-out property <int> tab;
-  in-out property <[Row]> grid;
+  in-out property <[Card]> grid;
   in-out property <int> grid-count;
   in-out property <int> grid-sel;
   in-out property <bool> grid-loading;
@@ -110,6 +111,8 @@ export global App {
   in-out property <bool> detail-saved;
 
   in-out property <string> query;
+  in property <string> query-before;     // the part before the cursor
+  in property <int> query-length;
   in-out property <[Card]> results;
   in-out property <int> result-count;
   in-out property <bool> searching;
@@ -228,6 +231,18 @@ export global App {
   callback pick-setting(int, int);
   callback key-touch(int, float, float); // 0 down, 1 moved, 2 up, 3 never mind; the place in keys and rows
   callback clear-query();
+  pure callback cut(string, int) -> string;
+  callback measured(int, length);        // how wide the first so many letters are
+  callback cursor-to(length);
+  in property <[Dot]> glide;             // where a finger has just been that glides over the keys, in keys and rows
+  in property <[string]> guesses;        // the word it meant, and others that it may have meant
+  callback guess(int);
+  in property <bool> listening;          // the microphone key is lit
+  in property <float> loud;
+  in property <string> heard;            // what it has understood so far
+  callback scrolled();                   // by a finger
+  callback in-view(string, int, int);    // a list, the first row of it on screen, and how many fit
+  callback point(int);                   // a shelf was touched beside its cards
   callback seek-line(int);
   callback confirm-pin(bool);
   callback show-bluetooth();
@@ -260,9 +275,8 @@ export component IconButton inherits Rectangle {
     animate background { duration: Theme.quick; }
   }
   Icon {
-    icon-src: root.icon; tone: root.tone; size: t.pressed ? root.size * 0.88 : root.size;
-    animate size { duration: 90ms; easing: ease-out; }
-    in property <image> icon-src; source: self.icon-src;
+    // a press dims it: another size would mean making the picture anew
+    in property <image> icon-src: root.icon; source: self.icon-src; tone: root.tone; size: root.size; opacity: t.pressed ? 0.6 : 1;
     x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
   }
   if dot: Rectangle { width: 5px; height: 5px; border-radius: 2.5px; background: root.tone; y: parent.height - 11px; }

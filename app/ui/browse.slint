@@ -24,26 +24,30 @@ component ShelfView inherits Rectangle {
   in property <Shelf> shelf;
   in property <int> index;
   in property <bool> focused;
+  in property <bool> away;
   height: 218px;
+  // a press beside the cards takes the knob to this shelf
+  if !root.away: TouchArea { clicked => { App.point(root.index); } }
   Text { x: 16px; y: 0px; text: root.shelf.title; font-size: 21px; font-weight: 700; color: Theme.text; }
   f := Flickable {
+    flicked => { App.scrolled(); }
     y: 30px; height: 188px; x: 0px; width: root.width;
     content-width: root.shelf.cards.length * 144px + 16px + Theme.knob; content-height: self.height;
     property <int> at: max(0, floor((-self.content-x - 8px) / 144px));
     property <int> first;
     changed at => { self.first = self.at; }
     // only the cards on screen exist, and each keeps its place in this list while it is there
-    for n in 7: CardView {
-      property <int> r: f.first + mod(n + 7 - mod(f.first, 7), 7);
-      visible: self.r < root.shelf.cards.length;
-      x: 8px + self.r * 144px; card: root.shelf.cards[self.r]; focused: root.focused && self.r == App.home-card && App.knob-mode;
+    for n in 9: CardView {
+      property <int> r: f.first - 1 + mod(n + 9 - mod(f.first - 1 + 9, 9), 9);
+      visible: self.r >= 0 && self.r < root.shelf.cards.length;
+      x: 8px + self.r * 144px; card: root.shelf.cards[max(0, self.r)]; focused: root.focused && self.r == App.home-card && App.knob-mode;
     }
     changed first => { App.look(root.index, self.first); }
   }
   follow := Follow { pos <=> f.content-x; }
-  property <int> sel: root.focused ? App.home-card : -1;
+  property <int> sel: root.focused && App.knob-mode ? App.home-card : -1;
   changed sel => {
-    if (root.sel >= 0 && App.knob-mode) {
+    if (root.sel >= 0) {
       follow.to(clamp(-(root.sel * 144px - (root.width - 200px) / 2), min(0px, root.width - f.content-width), 0px));
     }
   }
@@ -51,10 +55,20 @@ component ShelfView inherits Rectangle {
 
 export component HomeView inherits Rectangle {
   f := Flickable {
-    content-height: 8px + App.shelves.length * 222px + 12px; content-width: self.width;
-    for s[i] in App.shelves: ShelfView { x: 0px; y: 8px + i * 222px; width: f.width; shelf: s; index: i; focused: i == App.home-shelf; }
+    flicked => { App.scrolled(); }
+    // a swipe along a shelf goes straight to that shelf (src/touch.rs)
+    interactive: !App.across;
+    // reaches 48 px behind the bar at the bottom, where the next shelf waits, as in the library
+    height: root.height + 48px;
+    content-height: 8px + App.shelves.length * 222px + 12px + 48px; content-width: self.width;
+    for s[i] in App.shelves: ShelfView {
+      property <length> place: 8px + i * 222px;
+      away: self.place + 218px < -f.content-y || self.place > f.height - f.content-y - 48px;
+      visible: !self.away || i == root.first + root.fit;
+      x: 0px; y: self.away ? f.height - f.content-y - 48px : self.place; width: f.width; shelf: s; index: i; focused: i == App.home-shelf; }
     if App.shelves.length == 0: Text { x: 24px; y: 120px; width: root.width - 24px - Theme.knob; wrap: word-wrap; text: App.online ? "Loading your library" : "Waiting for your phone's connection"; font-size: 19px; color: Theme.dim; }
   }
+  property <int> fit: ceil((root.height + 48px) / 222px);
   follow := Follow { pos <=> f.content-y; }
   // fewer shelves than before must not leave the page scrolled past its end
   property <length> end: min(0px, f.height - f.content-height);
@@ -63,9 +77,11 @@ export component HomeView inherits Rectangle {
   property <int> first;
   changed at => { self.first = self.at; }
   changed first => { App.look-down(root.first); }
-  property <int> sel: App.home-shelf;
+  // the knob's shelf is brought into view, also when the knob takes over after a finger
+  property <int> sel: App.knob-mode ? App.home-shelf : -1;
+  property <length> top: 8px + root.sel * 222px + f.content-y;
   changed sel => {
-    if (App.knob-mode) { follow.to(clamp(-(root.sel * 222px) + (root.sel == 0 ? 0px : 36px), min(0px, f.height - f.content-height), 0px)); }
+    if (root.sel >= 0 && (root.top < 0px || root.top + 218px > root.height)) { follow.to(clamp(-(root.sel * 222px) + (root.sel == 0 ? 0px : 36px), min(0px, f.height - f.content-height), 0px)); }
   }
 }
 
@@ -79,13 +95,13 @@ component Tab inherits Rectangle {
 
 export component TrackRow inherits Rectangle {
   in property <Track> track; in property <int> index; in property <bool> focused; in property <bool> show-art;
+  property <length> tx: root.show-art ? 76px : 66px;
   callback clicked;
   height: 64px;
   cache-rendering-hint: true;
   if t.pressed || root.focused: Rectangle { x: 6px; width: parent.width - 12px; border-radius: 10px; background: #ffffff1a; border-width: root.focused ? 3px : 0px; border-color: Theme.accent; }
   if root.show-art: Art { x: 16px; y: 8px; width: 48px; height: 48px; art: root.track.art; has-art: root.track.has-art; }
   if !root.show-art: Text { x: 12px; width: 48px; text: root.index + 1; font-size: 17px; color: root.track.current ? Theme.accent : Theme.faint; vertical-alignment: center; horizontal-alignment: center; }
-  property <length> tx: root.show-art ? 76px : 66px;
   Text { x: root.tx; y: 10px; width: root.width - self.x - 80px; text: root.track.title; font-size: 18px; font-weight: 600; color: root.track.current ? Theme.accent : Theme.text; overflow: elide; }
   Text { x: root.tx; y: 34px; width: root.width - self.x - 80px; text: root.track.artist; font-size: 15px; color: Theme.dim; overflow: elide; }
   Text { x: root.width - 74px; width: 60px; text: root.track.time; font-size: 15px; color: Theme.faint; vertical-alignment: center; horizontal-alignment: right; }
@@ -97,19 +113,22 @@ export component TrackList inherits Rectangle {
   in property <length> lead: 0px;        // space for a header that scrolls with the list
   out property <length> scroll: f.content-y;
   f := Flickable {
-    content-height: root.lead + App.track-count * 64px + 16px;
+    flicked => { App.scrolled(); }
+    // reaches 48 px behind the bar at the bottom, as in the library
+    content-height: root.lead + App.track-count * 64px + 16px + 48px;
     property <int> at: max(0, floor((-self.content-y - root.lead) / 64px));
     property <int> first;
     changed at => { self.first = self.at; }
-    for n in 8: TrackRow {
-      property <int> r: f.first + mod(n + 8 - mod(f.first, 8), 8);
-      visible: self.r < App.track-count;
-      y: root.lead + self.r * 64px; x: 0px; width: f.width - Theme.knob + 12px;
-      track: App.tracks[self.r]; index: self.r; show-art: root.show-art;
+    for n in 9: TrackRow {
+      property <int> r: f.first - 1 + mod(n + 9 - mod(f.first + 8, 9), 9);
+      property <length> place: root.lead + self.r * 64px;
+      visible: self.r >= 0 && self.r < App.track-count;
+      y: self.place + 64px < -f.content-y || self.place > f.height - f.content-y - 48px ? f.height - f.content-y - 48px : self.place; x: 0px; width: f.width - Theme.knob + 12px;
+      track: App.tracks[max(0, self.r)]; index: self.r; show-art: root.show-art;
       focused: App.knob-mode && App.track-sel == self.r;
       clicked => { App.play-track(self.r); }
     }
-    changed first => { if (self.first + 20 >= App.track-count) { App.tracks-near-end(); } }
+    changed first => { App.in-view("tracks", self.first, floor((f.height - 48px) / 64px)); if (self.first + 20 >= App.track-count) { App.tracks-near-end(); } }
   }
   if App.track-count == 0: Text { x: 24px; y: root.lead + 24px; width: root.width - 24px - Theme.knob; wrap: word-wrap; text: App.tracks-loading ? "Loading songs" : App.tracks-note; font-size: 18px; color: Theme.dim; }
   follow := Follow { pos <=> f.content-y; }
@@ -126,34 +145,42 @@ export component LibraryView inherits Rectangle {
     for name[i] in ["Playlists", "Albums", "Artists", "Liked songs"]: Tab { text: name; on: App.tab == i; focused: App.knob-mode && (App.tab == 3 ? App.track-sel : App.grid-sel) == i - 4; clicked => { App.pick-tab(i); } }
   }
   if App.tab != 3: VerticalLayout {
-    y: 56px; height: root.height - 56px;
+    y: 56px; height: root.height - 56px + 48px;
     list := Flickable {
-      content-height: App.grid.length * 190px + 12px;
+      flicked => { App.scrolled(); }
+      content-height: ceil(App.grid-count / Theme.columns) * 190px + 12px + 48px;
       property <int> at: max(0, floor(-self.content-y / 190px));
       property <int> first;
       changed at => { self.first = self.at; }
       // Each row keeps its place in this list while it is on screen, so a scroll fills one new row and leaves
       // the covers of the others alone.
-      for n in 4: Rectangle {
-        property <int> r: list.first + mod(n + 4 - mod(list.first, 4), 4);
-        y: self.r * 190px; height: 186px; x: 8px; width: list.width - 8px;
+      for n in 5: Rectangle {
+        property <int> r: list.first - 1 + mod(n + 5 - mod(list.first + 4, 5), 5);
+        // Rows out of sight wait behind the bar at the bottom, where they are drawn one card at a time. When
+        // they come into view everything is there.
+        property <length> place: self.r * 190px;
+        property <bool> away: self.place + 186px < -list.content-y || self.place > list.height - list.content-y - 48px;
+        visible: self.r >= 0;
+        y: self.away ? list.height - list.content-y - 48px : self.place; height: 186px; x: 8px; width: list.width - 8px;
         for i in Theme.columns: CardView {
-          x: i * Theme.column; card: App.grid[parent.r].cards[i]; visible: parent.r * Theme.columns + i < App.grid-count; focused: App.knob-mode && App.grid-sel == parent.r * Theme.columns + i;
+          x: i * Theme.column; card: App.grid[max(0, parent.r) * Theme.columns + i]; visible: parent.r >= 0 && parent.r * Theme.columns + i < App.grid-count; focused: App.knob-mode && App.grid-sel == parent.r * Theme.columns + i;
         }
       }
-      changed first => { if (self.first + 6 >= App.grid.length) { App.near-end(); } }
+      changed first => { App.in-view("grid", self.first * Theme.columns, Theme.columns * max(1, floor((list.height - 48px) / 190px))); if (self.first + 6 >= App.grid-count / Theme.columns) { App.near-end(); } }
     }
     follow := Follow { pos <=> list.content-y; }
+    property <int> tab: App.tab;
+    changed tab => { follow.release(); list.content-y = 0px; }
     property <int> sel: App.grid-sel;
     changed sel => { if (App.knob-mode) { follow.to(clamp(-(floor(max(0, self.sel) / Theme.columns) * 190px) + 22px, min(0px, list.height - list.content-height), 0px)); } }
   }
-  if App.tab == 3: TrackList { y: 56px; height: root.height - 56px; show-art: true; }
+  if App.tab == 3: TrackList { y: 56px; height: root.height - 56px + 48px; show-art: true; }
   if App.grid-count == 0 && App.tab != 3: Text { y: 130px; x: 16px; text: App.grid-loading ? "Loading" : App.grid-empty; font-size: 19px; color: Theme.dim; }
 }
 
 export component DetailView inherits Rectangle {
   Rectangle { height: 220px; y: max(-220px, l.scroll); background: @linear-gradient(180deg, App.detail-tint 0%, Theme.bg 100%); }
-  l := TrackList { lead: 160px; show-art: App.tracks-art; }
+  l := TrackList { height: root.height + 48px; lead: 160px; show-art: App.tracks-art; }
   Rectangle {
     y: l.scroll; height: 160px; cache-rendering-hint: true;
     Art { x: 52px; y: 10px; width: 128px; height: 128px; art: App.detail-art; has-art: App.detail.has-art; round: App.detail.round; }
@@ -175,7 +202,6 @@ export component DetailView inherits Rectangle {
 // finger means, so that a press that slips a little still counts.
 export component Keyboard inherits Rectangle {
   in property <bool> up;
-  out property <bool> moving: root.y != Theme.h && root.y != Theme.h - root.height;
   width: Theme.w; height: min(216px, Theme.h - Theme.below); y: root.up ? Theme.h - root.height : Theme.h;
   visible: self.y < Theme.h;
   animate y { duration: 220ms; easing: ease-out; }
@@ -189,13 +215,14 @@ export component Keyboard inherits Rectangle {
     property <bool> on: App.knob-mode && App.key-sel == i;
     Rectangle {
       x: 3px; y: 3px; width: parent.width - 6px; height: parent.height - 6px; border-radius: c.kind == "go" || c.kind == "symbols" ? self.height / 2 : 9px;
-      background: c.kind == "go" ? (parent.down ? #17a84b : Theme.accent) : (parent.down ? #6b6d70 : (c.kind == "" || c.kind == "space" ? #3a3c3f : #2b2d2f));
+      background: c.kind == "go" || (c.kind == "mic" && App.listening) ? (parent.down ? #17a84b : Theme.accent) : (parent.down ? #6b6d70 : (c.kind == "" || c.kind == "space" ? #3a3c3f : #2b2d2f));
       border-width: parent.on ? 3px : 0px; border-color: c.kind == "go" ? Theme.text : Theme.accent;
     }
     if c.kind == "" || c.kind == "symbols" || c.kind == "space": Text { text: c.label; font-size: c.kind == "" ? 23px : 16px; font-weight: 500; color: c.kind == "space" ? Theme.dim : Theme.text; horizontal-alignment: center; vertical-alignment: center; }
     if c.hint != "": Text { x: parent.width - 18px; y: 4px; text: c.hint; font-size: 12px; color: #b4b6b9; }
     if c.kind == "shift": Icon { size: 25px; source: App.shift ? @image-url("icons/shift-on.svg") : @image-url("icons/shift.svg"); tone: App.shift ? Theme.accent : Theme.text; }
     if c.kind == "back": Icon { size: 26px; source: @image-url("icons/backspace.svg"); }
+    if c.kind == "mic": Icon { size: 22px; source: @image-url("icons/mic.svg"); tone: App.listening ? Theme.bg : Theme.text; }
     if c.kind == "go": Icon { size: 25px; source: @image-url("icons/search.svg"); tone: Theme.bg; }
   }
   t := TouchArea {
@@ -207,6 +234,31 @@ export component Keyboard inherits Rectangle {
     }
     moved => { self.say(1); }
   }
+  // the way of a finger that glides from letter to letter, thinner where it was a while ago
+  for d[i] in App.glide: Rectangle {
+    width: 6px + i * 0.8px; height: self.width; border-radius: self.width / 2; background: Theme.accent;
+    x: root.left + d.x * root.k - self.width / 2; y: 6px + d.y * root.r - self.height / 2;
+  }
+  // what it may have meant instead
+  if App.guesses.length > 1: Rectangle {
+    x: 0px; y: -44px; height: 44px; background: #1e1f20; border-top-left-radius: 14px; border-top-right-radius: 14px; width: root.width - Theme.knob;
+    TouchArea { }
+    for w[i] in App.guesses: Rectangle {
+      x: 6px + i * (parent.width - 12px) / App.guesses.length; width: (parent.width - 12px) / App.guesses.length; border-radius: 10px; background: gt.pressed ? #ffffff22 : transparent; cache-rendering-hint: true;
+      Text { text: w; width: 100%; font-size: 18px; font-weight: i == 0 ? 700 : 500; color: i == 0 ? Theme.accent : Theme.text; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+      gt := TouchArea { clicked => { App.guess(i); } }
+    }
+  }
+  // what it hears
+  if App.listening: Rectangle {
+    x: 0px; y: -44px; height: 44px; background: #1e1f20; border-top-left-radius: 14px; border-top-right-radius: 14px; width: root.width - Theme.knob;
+    TouchArea { }
+    for i in 5: Rectangle {
+      property <float> part: i == 2 ? 1 : i == 1 || i == 3 ? 0.7 : 0.4;
+      x: 18px + i * 8px; width: 5px; height: 5px + 24px * self.part * App.loud; border-radius: 2.5px; background: Theme.accent; animate height { duration: 100ms; }
+    }
+    Text { x: 70px; width: parent.width - 84px; text: App.heard == "" ? "Listening" : App.heard; font-size: 18px; color: App.heard == "" ? Theme.dim : Theme.text; vertical-alignment: center; overflow: elide; }
+  }
   // the letter under the finger, above it
   property <Cap> c: App.keys[max(0, App.key-down)];
   if App.key-down >= 0 && root.c.kind == "": Rectangle {
@@ -216,22 +268,55 @@ export component Keyboard inherits Rectangle {
   }
 }
 
+// Where text goes, with a cursor as on a phone: a press puts it between two letters, a finger drags it along,
+// and typing and deleting happen where it is. app.rs keeps the text and knows which letter is where, from the
+// widths that are measured here.
+component SearchField inherits Rectangle {
+  height: 46px; border-radius: 23px; background: Theme.raised;
+  border-width: App.knob-mode && !App.keyboard && App.result-sel < 0 ? 3px : (App.keyboard ? 2px : 0px); border-color: App.keyboard ? #ffffff40 : Theme.accent;
+  property <bool> lit: true;
+  property <bool> handle;
+  Icon { source: @image-url("icons/search.svg"); size: 22px; x: 18px; tone: Theme.dim; }
+  room := Rectangle {
+    x: 54px; width: parent.width - 104px; clip: true;
+    property <length> cursor: before.preferred-width;
+    property <length> off;               // a long text moves so that the cursor stays in view
+    changed cursor => {
+      if (self.cursor - self.off > self.width - 12px) { self.off = self.cursor - self.width + 12px; }
+      if (self.cursor - self.off < 12px) { self.off = max(0px, self.cursor - 12px); }
+      root.lit = true; blink.restart();
+    }
+    before := Text { visible: false; text: App.query-before; font-size: 19px; }
+    for i in App.query-length + 1: Rectangle {
+      visible: false;
+      property <length> wide: part.preferred-width;
+      part := Text { text: App.cut(App.query, i); font-size: 19px; }
+      init => { App.measured(i, self.wide); }
+      changed wide => { App.measured(i, self.wide); }
+    }
+    Text { x: App.keyboard && App.query != "" ? -room.off : 0px; width: App.keyboard && App.query != "" ? max(self.preferred-width, room.width) : room.width; text: App.query != "" ? App.query : (App.entry-title != "" ? App.entry-title : "Songs, albums, artists, playlists"); font-size: 19px; color: App.query != "" ? Theme.text : Theme.dim; vertical-alignment: center; overflow: App.keyboard && App.query != "" ? clip : elide; cache-rendering-hint: true; }
+    if App.keyboard && root.lit: Rectangle { x: room.cursor - room.off; width: 2px; height: 24px; background: Theme.accent; }
+  }
+  if root.handle && App.keyboard && App.query != "": Rectangle { x: room.x + room.cursor - room.off - 9px; y: 35px; width: 20px; height: 20px; border-radius: 10px; background: Theme.accent; }
+  blink := Timer { interval: 500ms; running: App.keyboard; triggered => { root.lit = !root.lit || root.handle; } }
+  hide := Timer { interval: 4s; running: false; triggered => { self.running = false; root.handle = false; } }
+  t := TouchArea {
+    height: 58px;                        // the handle hangs out below
+    function put() { App.cursor-to(self.mouse-x - room.x + room.off); root.handle = true; hide.running = false; hide.running = true; }
+    pointer-event(e) => { if (e.kind == PointerEventKind.down && App.keyboard) { self.put(); } }
+    moved => { if (self.pressed && App.keyboard) { self.put(); } }
+    clicked => { App.knob-mode = false; if (!App.keyboard) { App.type-here(); self.put(); } }
+  }
+  if App.query != "": IconButton { x: parent.width - 48px; width: 46px; height: 46px; size: 20px; tone: Theme.dim; icon: @image-url("icons/close.svg"); clicked => { App.clear-query(); } }
+}
+
 export component SearchView inherits Rectangle {
   in property <length> covered;          // by the keyboard
-  Rectangle {
-    x: 16px; y: 4px; width: root.width - 16px - Theme.knob; height: 46px; border-radius: 23px; background: Theme.raised; cache-rendering-hint: true;
-    border-width: App.knob-mode && !App.keyboard && App.result-sel < 0 ? 3px : (App.keyboard ? 2px : 0px); border-color: App.keyboard ? #ffffff40 : Theme.accent;
-    Icon { source: @image-url("icons/search.svg"); size: 22px; x: 18px; tone: Theme.dim; }
-    HorizontalLayout {
-      x: 54px; width: parent.width - 104px; alignment: start; spacing: 2px;
-      Text { max-width: parent.width - 6px; text: App.query != "" ? App.query : (App.entry-title != "" ? App.entry-title : "Songs, albums, artists, playlists"); font-size: 19px; color: App.query != "" ? Theme.text : Theme.dim; vertical-alignment: center; overflow: elide; }
-      if App.keyboard && App.query != "": Rectangle { width: 2px; Rectangle { height: 24px; width: 2px; background: Theme.accent; } }
-    }
-    TouchArea { clicked => { App.knob-mode = false; App.type-here(); } }
-    if App.query != "": IconButton { x: parent.width - 48px; width: 46px; height: 46px; size: 20px; tone: Theme.dim; icon: @image-url("icons/close.svg"); clicked => { App.clear-query(); } }
-  }
+  SearchField { x: 16px; y: 4px; width: root.width - 16px - Theme.knob; }
   rf := Flickable {
     // the keyboard slides over the list, and there is room to scroll the last rows out from under it
+    flicked => { App.scrolled(); }
+    changed first => { App.in-view("results", self.first, floor(self.height / 64px)); }
     y: 56px; height: root.height - 56px; content-height: App.result-count * 64px + (App.keyboard ? root.covered : 8px);
     property <int> at: max(0, floor(-self.content-y / 64px));
     property <int> first;
@@ -243,8 +328,10 @@ export component SearchView inherits Rectangle {
       x: 8px; y: self.r * 64px; width: rf.width - 8px - Theme.knob; height: 64px; border-radius: 12px; background: rt.pressed ? Theme.raised2 : transparent;
       border-width: App.knob-mode && !App.keyboard && App.result-sel == self.r ? 3px : 0px; border-color: Theme.accent; cache-rendering-hint: true;
       Art { x: 8px; y: 8px; width: 48px; height: 48px; art: c.art; has-art: c.has-art; round: c.round; }
-      Text { x: 68px; y: 9px; width: parent.width - 76px; text: c.title; font-size: 18px; font-weight: 600; color: Theme.text; overflow: elide; }
-      Text { x: 68px; y: 34px; width: parent.width - 76px; text: c.sub; font-size: 15px; color: Theme.dim; overflow: elide; }
+      Rectangle { x: 68px; width: parent.width - 76px;
+        Text { y: 9px; width: 100%; text: c.title; font-size: 18px; font-weight: 600; color: Theme.text; overflow: elide; }
+        Text { y: 34px; width: 100%; text: c.sub; font-size: 15px; color: Theme.dim; overflow: elide; }
+      }
       rt := TouchArea { clicked => { App.open-card(c.uri); } }
     }
     if App.result-count == 0 && App.query != "": Text { x: 16px; y: 20px; text: App.searching ? "Searching" : "No matches"; font-size: 18px; color: Theme.dim; }
@@ -300,6 +387,9 @@ export component WeatherView inherits Rectangle {
 export component SettingsView inherits Rectangle {
   Text { x: 16px; y: 4px; text: "Settings"; font-size: 26px; font-weight: 700; color: Theme.text; }
   f := Flickable {
+    flicked => { App.scrolled(); }
+    property <int> first: max(0, floor((-self.content-y + 8px) / 66px));
+    changed first => { App.in-view("settings", self.first, floor(self.height / 66px)); }
     y: 42px; height: root.height - 42px; content-height: App.settings.length * 66px + 12px;
     for s[i] in App.settings: Rectangle {
       y: i * 66px; height: 66px; x: 6px; width: f.width - 6px - Theme.knob; border-radius: 12px; cache-rendering-hint: true;

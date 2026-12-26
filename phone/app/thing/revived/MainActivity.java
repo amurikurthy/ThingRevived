@@ -160,6 +160,7 @@ public final class MainActivity extends Activity {
         permission(c, "Notification access", "For the song that is on in any app, calls, and the pop-ups you choose.", access(), this::giveAccess);
         permission(c, "Phone calls", "To answer and hang up from the Car Thing. It can’t place calls or see your call list.", hub.may(Manifest.permission.ANSWER_PHONE_CALLS), () -> ask(null, Manifest.permission.ANSWER_PHONE_CALLS));
         permission(c, "Notifications", "For a quiet note while it is connected.", hub.may(Manifest.permission.POST_NOTIFICATIONS), () -> ask(null, Manifest.permission.POST_NOTIFICATIONS));
+        permission(c, "Microphone", "For the microphone key on the Car Thing’s keyboard. The Car Thing listens, only while that key is lit, and this phone’s speech service turns it into words. Android asks for this even though the phone’s own microphone stays off.", hub.may(Manifest.permission.RECORD_AUDIO), () -> ask(null, Manifest.permission.RECORD_AUDIO));
         permission(c, "Start by itself", "To connect when the Car Thing turns on, without opening this app.", known(), this::connect);
         if (!access() && wentForAccess) {
             look.text(c, "If Android called notification access a restricted setting: open App info below, tap the three dots at the top, choose Allow restricted settings, then come back and try again. Android does this with apps that aren’t from a store.", 14, Look.WARM);

@@ -7,7 +7,7 @@ use crate::Cap;
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub enum Shift { #[default] Off, Once, Locked }
 #[derive(Clone, Debug, PartialEq)]
-pub enum Do { Type(String), Back, Go, Again }
+pub enum Do { Type(String), Back, Go, Again, Listen }
 
 #[derive(Default)]
 pub struct Keys { pub shift: Shift, symbols: bool }
@@ -33,7 +33,8 @@ impl Keys {
             if row == 2 { v.push(cap(String::new(), String::new(), "back", 8.5, 1.5, 2)); }
         }
         v.push(cap(if self.symbols { "ABC" } else { "?123" }.into(), String::new(), "symbols", 0.0, 1.5, 3));
-        v.push(cap(",".into(), String::new(), "", 1.5, 1.0, 3));
+        // the microphone is where a comma would be, which comes when it is held
+        v.push(if self.symbols { cap(",".into(), String::new(), "", 1.5, 1.0, 3) } else { cap(String::new(), ",".into(), "mic", 1.5, 1.0, 3) });
         v.push(cap("English".into(), String::new(), "space", 2.5, 5.0, 3));
         v.push(cap(".".into(), String::new(), "", 7.5, 1.0, 3));
         v.push(cap(String::new(), String::new(), "go", 8.5, 1.5, 3));
@@ -53,6 +54,7 @@ impl Keys {
             "symbols" => { self.symbols = !self.symbols; self.shift = Shift::Off; Do::Again }
             "back" => Do::Back,
             "go" => Do::Go,
+            "mic" if !held => Do::Listen,
             "space" => { self.symbols = false; Do::Type(" ".into()) }
             _ => {
                 if self.shift == Shift::Once { self.shift = Shift::Off; }

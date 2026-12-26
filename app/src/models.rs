@@ -2,8 +2,8 @@
 //! cover only when the UI first draws it, so long libraries cost nothing until scrolled to.
 use crate::art::{Art, Turn, Want};
 use crate::spotify::{Item, Song};
-use crate::{Card, Row, Track};
-use slint::{Image, Model, ModelNotify, ModelRc, ModelTracker, VecModel};
+use crate::{Card, Track};
+use slint::{Image, Model, ModelNotify, ModelTracker};
 use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
@@ -104,31 +104,23 @@ impl Model for Cards {
     fn as_any(&self) -> &dyn Any { self }
 }
 
-/// The library grid, a row at a time.
-pub struct Grid { id: u64, art: Art, across: usize, pub items: RefCell<Vec<Item>>, notify: ModelNotify }
+/// The library grid. More comes in at its end.
+pub struct Grid { id: u64, art: Art, pub items: RefCell<Vec<Item>>, notify: ModelNotify }
 impl Grid {
     pub fn new(art: &Art, items: Vec<Item>) -> Rc<Self> {
-        Rc::new_cyclic(|w: &Weak<Self>| Self { id: register(w.clone()), art: art.clone(), across: grid().0, items: RefCell::new(items), notify: ModelNotify::default() })
+        Rc::new_cyclic(|w: &Weak<Self>| Self { id: register(w.clone()), art: art.clone(), items: RefCell::new(items), notify: ModelNotify::default() })
     }
     pub fn extend(&self, more: Vec<Item>) {
-        let before = self.row_count();
-        let part = self.items.borrow().len() % self.across != 0;
+        let (before, n) = (self.row_count(), more.len());
         self.items.borrow_mut().extend(more);
-        if part { self.notify.row_changed(before - 1); }
-        let after = self.row_count();
-        if after > before { self.notify.row_added(before, after - before); }
+        if n > 0 { self.notify.row_added(before, n); }
     }
 }
 impl Redraw for Grid { fn redraw(&self, r: usize) { self.notify.row_changed(r); } }
 impl Model for Grid {
-    type Data = Row;
-    fn row_count(&self) -> usize { self.items.borrow().len().div_ceil(self.across) }
-    fn row_data(&self, r: usize) -> Option<Row> {
-        let g = self.items.borrow();
-        if r * self.across >= g.len() { return None; }
-        let v: Vec<Card> = g[r * self.across..((r + 1) * self.across).min(g.len())].iter().map(|i| card(i, picture(&self.art, Turn::Scrolled, self.id, r, want(i, CARD)))).collect();
-        Some(Row { cards: ModelRc::new(VecModel::from(v)) })
-    }
+    type Data = Card;
+    fn row_count(&self) -> usize { self.items.borrow().len() }
+    fn row_data(&self, r: usize) -> Option<Card> { self.items.borrow().get(r).map(|i| card(i, picture(&self.art, Turn::Scrolled, self.id, r, want(i, CARD)))) }
     fn model_tracker(&self) -> &dyn ModelTracker { &self.notify }
     fn as_any(&self) -> &dyn Any { self }
 }
@@ -177,18 +169,15 @@ pub fn clock(ms: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn items(n: usize) -> Vec<Item> { (0..n).map(|i| Item { uri: format!("spotify:album:{i}"), title: i.to_string(), ..Default::default() }).collect() }
     #[test]
-    fn grid_rows() {
-        sizes_fit();
+    fn the_grid_grows() {
         let g = Grid::new(&Art::new(), items(5));
-        assert_eq!(g.row_count(), 2);
-        assert_eq!(g.row_data(1).unwrap().cards.row_count(), 2);
         g.extend(items(2));
-        assert_eq!((g.row_count(), g.row_data(2).unwrap().cards.row_count()), (3, 1));
-        assert!(g.row_data(3).is_none());
+        assert!(g.row_count() == 7 && g.row_data(6).is_some() && g.row_data(7).is_none());
     }
+    fn items(n: usize) -> Vec<Item> { (0..n).map(|i| Item { uri: format!("spotify:album:{i}"), title: i.to_string(), ..Default::default() }).collect() }
     /// Every size keeps covers on whole pixels and off the knob.
+    #[test]
     fn sizes_fit() {
         for (i, (name, s)) in SCALES.iter().enumerate() {
             set_size(i);

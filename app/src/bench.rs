@@ -10,12 +10,13 @@ use std::{cell::Cell, ffi::*, rc::Rc, sync::mpsc::*, time::{Duration, Instant}};
 
 /// An OpenGL that says yes to everything and counts.
 struct Gl;
-thread_local! { static CALLS: Cell<[u64; 2]> = const { Cell::new([0; 2]) }; }
+thread_local! { static CALLS: Cell<[u64; 3]> = const { Cell::new([0; 3]) }; }
 fn hit(i: usize) { CALLS.with(|c| { let mut v = c.get(); v[i] += 1; c.set(v); }) }
 unsafe extern "C" fn one() -> usize { 1 }
 unsafe extern "C" fn zero() -> usize { 0 }
 unsafe extern "C" fn draw() -> usize { hit(0); 0 }
 unsafe extern "C" fn upload() -> usize { hit(1); 0 }
+unsafe extern "C" fn made() -> usize { hit(2); 0 }
 unsafe extern "C" fn fbo() -> usize { 0x8CD5 }
 unsafe extern "C" fn iv2(_: u32, p: *mut i32) { *p = 4096; }
 unsafe extern "C" fn iv3(_: u32, w: u32, p: *mut i32) { *p = if w == 0x8B84 || w == 0x8B86 || w == 0x8B89 { 0 } else { 1 }; }
@@ -31,14 +32,14 @@ unsafe impl OpenGLInterface for Gl {
         match s {
             "glGetString" => text as *const c_void, "glGetIntegerv" => iv2 as _, "glGetShaderiv" | "glGetProgramiv" => iv3 as _,
             "glCheckFramebufferStatus" => fbo as _, "glCreateShader" | "glCreateProgram" | "glGetUniformLocation" => one as _,
-            "glDrawArrays" | "glDrawElements" => draw as _, "glTexImage2D" | "glTexSubImage2D" => upload as _,
+            "glDrawArrays" | "glDrawElements" => draw as _, "glTexImage2D" => made as _, "glTexSubImage2D" => upload as _,
             _ if s.starts_with("glGen") && !s.contains("Mipmap") => gen as _, _ => zero as _,
         }
     }
 }
 struct Ad { window: Window, r: FemtoVGRenderer<OpenGLBackend>, redraw: Cell<bool> }
 impl WindowAdapter for Ad { fn window(&self) -> &Window { &self.window } fn size(&self) -> PhysicalSize { PhysicalSize::new(800, 480) } fn renderer(&self) -> &dyn Renderer { &self.r } fn request_redraw(&self) { self.redraw.set(true) } }
-impl Ad { fn draw(&self) { self.redraw.set(false); self.r.render_transformed(90.0, (0.0, -480.0), PhysicalSize::new(480, 800)).map(|_| ()).unwrap(); } }
+impl Ad { fn draw(&self) { self.redraw.set(false); i_slint_renderer_femtovg::set_layer_deadline(Some(Instant::now() + Duration::from_micros(350))); self.r.render_transformed(90.0, (0.0, -480.0), PhysicalSize::new(480, 800)).map(|_| ()).unwrap(); } }
 struct P { a: Rc<Ad>, t: Rc<Cell<Duration>>, tx: Sender<Event> }
 impl Platform for P {
     fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> { Ok(self.a.clone()) }
@@ -62,7 +63,8 @@ pub fn run() {
     for _ in 0..200 { wait(50); if App::get(&w).get_linked() { break; } }
     ready(&w); wait(3000);
     println!("linked {}, {} shelves, size {}", App::get(&w).get_linked(), slint::Model::row_count(&App::get(&w).get_shelves()), models::scale());
-    println!("{:30} {:>8} {:>8} {:>8}   {:>6} {:>6}  {:>7}", "", "middle", "95%", "worst", "draws", "most", "covers");
+    println!("{:30} {:>8} {:>8} {:>8}   {:>6} {:>6}  {:>7}", "", "middle", "95%", "worst", "draws", "most", "made");
+    let list = std::env::var("BENCH_LIST").ok();
     let frame = Duration::from_nanos(8_333_333);
     let mut worst: Vec<(f64, &str)> = vec![];
     for (name, step, ms, counts) in tour::STEPS {
@@ -71,7 +73,7 @@ pub fn run() {
         let mut drag = None;
         for i in 0..(*ms * 120 / 1000) {
             t.set(t.get() + frame);
-            CALLS.with(|c| c.set([0; 2]));
+            CALLS.with(|c| c.set([0; 3]));
             let c = cpu();
             if i == 0 { tour::begin(&w, *step); drag = tour::Drag::new(&w, *step); } else if let Some(d) = &mut drag { d.at(&w, i as f32 * 1000.0 / 120.0); }
             while let Ok(e) = rx.try_recv() { e(); }
@@ -79,8 +81,8 @@ pub fn run() {
             let drew = a.redraw.get();
             if drew { a.draw(); }
             spent += cpu() - c;
-            if drew { times.push(spent); spent = 0.0; let [d, u] = CALLS.with(|c| c.get()); draws.push(d); covers += u; }
-            std::thread::sleep(Duration::from_micros(300));
+            if drew { times.push(spent); spent = 0.0; let [d, u, m] = CALLS.with(|c| c.get()); if list.as_deref().is_some_and(|l| l.split(',').any(|l| l == *name || (l == "slow" && times[times.len() - 1] > 0.9))) { println!("    {name} {i:3} {:6.2} ms {d:4} draws {u:3} copied {m:3} made", times[times.len() - 1]); } draws.push(d); covers += m; }
+            std::thread::sleep(if matches!(step, tour::Do::Still) { Duration::from_micros(8000) } else { Duration::from_micros(300) });
         }
         if times.is_empty() { println!("{name:30} nothing moved"); wait(300); continue; }
         times.sort_by(f64::total_cmp); draws.sort_unstable();

@@ -34,7 +34,9 @@ emulators. See [What is tested](#what-is-tested) before you flash.
   button there. In Settings, press a row, turn to change it, press again to leave
 - **Four sizes** for everything on screen, each with nothing to tap behind the knob
 - **A keyboard** laid out as on an Android phone, below the knob: rows set in by half a key, held letters
-  for digits and signs, and keys that count when the finger lands beside them
+  for digits and signs, and keys that count when the finger lands beside them. Swipe over the letters to
+  write a word at once, tap in the text to put the cursor there, or press the microphone and say it.
+  It goes away when you scroll
 - **Updates from the phone**, over Bluetooth, with the version before kept to go back to
 - Four preset buttons: hold one to save what is playing, or let it open a page or control playback
 - A clock screen and automatic brightness
@@ -72,6 +74,7 @@ app, and the app gets Spotify ready, so the last song, its cover and its lyrics 
 | Nearby devices | Talking to the Car Thing | Nothing works |
 | Notification access (a switch in Settings) | The song on in any app, calls, and pop-ups | Spotify still works, but controls answer slower, and the rest is missing |
 | Phone calls | Answering and hanging up. It can't place calls or see your call list | You see who calls, and answer on the phone |
+| Microphone | The microphone key on the Car Thing's keyboard. The Car Thing's own microphones listen while that key is lit, and the phone's speech service turns it into words. Android asks for this even though the phone's microphone stays off | You type |
 | Notifications | The quiet note Android wants while an app stays connected | It still works |
 | Companion device (you pick the Car Thing from Android's list) | Starting by itself | Open the app to connect |
 | Installing apps (Android asks when you press Update) | Updating this app | Install the new APK by hand |
@@ -82,9 +85,14 @@ start again after someone pressed **Force stop**, or open Spotify on a locked ph
 makers add battery saving that puts apps to sleep; if it stops connecting by itself, set ThingRevived to
 **Unrestricted** under App info, Battery.
 
-It never asks for location, contacts, messages, the call list, files or the microphone. What your
-notifications say goes to the Car Thing and nowhere else, and is never saved or logged. Android itself
-hides sign-in codes from apps like this one.
+It never asks for location, contacts, messages, the call list or files. What your notifications say goes to
+the Car Thing and nowhere else, and is never saved or logged. Android itself hides sign-in codes from apps
+like this one.
+
+What you say to the microphone key is held in memory until the words are there, and never saved here. The
+phone's own on-device speech service is asked first. Where a phone has none, its usual one is, which on most
+phones is Google's and may send the sound over the internet. If Android wants to see an app that listens,
+a small window opens on the phone meanwhile. The words only fill the text box.
 
 The app is not an internet connection for the Car Thing. It answers a fixed list of questions, such as
 "this album" or "the weather here" ([the list](docs/PLAN.md#the-link)), and makes those requests itself.
@@ -245,11 +253,14 @@ took so long that there is no time for it, for that one refresh.
 - Covers arrive at the exact size they are drawn, with corners already cut, so each is one plain
   textured rectangle, and each is copied to the graphics chip once
 - Shelves and lists only have the parts that are on screen, and use them again as they move
-- A swipe keeps the direction it sets out in, so a shelf never fights the page for it
+- On Home a finger is held back until it is clear whether it means the shelf or the page, and only that one
+  hears of it. A finger that went anywhere is never a press
+- When several new cards come into view at once, only as many are drawn as there is time for, and the others
+  in the next pictures
 - The processor and the graphics chip stay at full speed, so the first movement does not wait for them
 - Hidden pages are not drawn; the seek bar redraws only when it moves a whole pixel
 
-`touch /run/thingrevived/tour` over the [USB login](docs/USB.md) goes through every screen by itself and
+`echo all > /run/thingrevived/tour` over the [USB login](docs/USB.md) goes through every screen by itself and
 writes down how each was drawn. The aims are below.
 
 | Aim | Value |

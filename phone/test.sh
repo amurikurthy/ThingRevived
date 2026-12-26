@@ -17,6 +17,6 @@ printf 'android_custom_package=thing.revived\nandroid_merged_manifest=%s\nandroi
 CP=$(ls "$J"/*.jar | grep -v android-all | tr '\n' ':')$OUT/android.jar
 # test/stubs has the few names of androidx.test that Robolectric calls: that library is not on Maven Central
 javac -nowarn --release 17 -cp "$CP" -d "$W/classes" $(find core app test/android test/stubs "$W/gen" -name '*.java')
-S=0; java -Drobolectric.offline=true -Drobolectric.dependency.dir="$J" -Dshots="$SHOTS" -cp "$W/classes:$CP" org.junit.runner.JUnitCore thing.revived.AppTest || S=$?
+S=0; java --add-opens java.base/java.io=ALL-UNNAMED -Drobolectric.offline=true -Drobolectric.dependency.dir="$J" -Dshots="$SHOTS" -cp "$W/classes:$CP" org.junit.runner.JUnitCore thing.revived.AppTest || S=$?
 rm -r "$W"
 exit $S

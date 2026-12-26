@@ -1,25 +1,28 @@
-import { App, Theme, Icon, Icons, IconButton, Pill, Page, Sheet, SetupStep, Card, Shelf, Row, Track, Device, Setting, Day, Hour, Cap } from "common.slint";
+import { App, Theme, Icon, Icons, IconButton, Pill, Page, Sheet, SetupStep, Card, Shelf, Track, Device, Setting, Day, Hour, Cap, Dot } from "common.slint";
 import { HomeView, LibraryView, DetailView, SearchView, WeatherView, SettingsView, Keyboard } from "browse.slint";
 import { PlayerView, MiniPlayer, Sheets, Saver } from "player.slint";
-export { App, Theme, Page, Sheet, SetupStep, Card, Shelf, Row, Track, Device, Setting, Day, Hour, Cap }
+export { App, Theme, Page, Sheet, SetupStep, Card, Shelf, Track, Device, Setting, Day, Hour, Cap, Dot }
 
 component RailButton inherits Rectangle {
   in property <image> icon; in property <bool> on; callback clicked;
-  Icon { source: root.icon; size: 30px; tone: root.on ? Theme.accent : Theme.dim; animate tone { duration: Theme.quick; } }
+  // two pictures, since coloring one anew for every step of a fade costs more than the rest of the page
+  Icon { source: root.icon; size: 30px; tone: Theme.dim; visible: !root.on; }
+  Icon { source: root.icon; size: 30px; tone: Theme.accent; visible: root.on; }
   Rectangle { x: 0px; width: 4px; height: root.on ? 34px : 0px; border-radius: 2px; background: Theme.accent; animate height { duration: Theme.move; easing: ease-out; } }
   TouchArea { clicked => { App.knob-mode = false; root.clicked(); } }
 }
 
 component Slide inherits Rectangle {
-  // Pages glide in 28 px and stay built, so going back is instant and keeps its scroll place. The page moves
-  // as a whole, so that it is drawn once and then only faded and pushed along.
+  // Pages glide in 28 px and stay built, so going back is instant and keeps its scroll place. They fade in
+  // from under a veil in the color of the background, which is one rectangle; fading the page itself would
+  // mean drawing all of it into a picture first.
   in property <bool> on;
   property <float> t: root.on ? 1 : 0;
   animate t { duration: root.on ? 200ms : 0ms; easing: ease-out; }
   visible: root.on;
-  opacity: 0.25 + 0.75 * root.t;
   x: (1 - root.t) * 28px;
   @children
+  if root.t < 1: Rectangle { background: Theme.bg.with-alpha(0.75 * (1 - root.t)); }
 }
 
 component Setup inherits Rectangle {
@@ -57,6 +60,7 @@ component Setup inherits Rectangle {
 component Tile inherits Rectangle {
   in property <int> index; in property <image> icon; in property <string> name; in property <string> value; in property <bool> on;
   height: 70px; border-radius: 16px;
+  cache-rendering-hint: true;
   background: t.pressed ? #ffffff33 : (root.on ? Theme.accent.with-alpha(0.25) : Theme.raised2);
   border-width: App.knob-mode && App.quick-sel == root.index ? 3px : 0px; border-color: Theme.accent;
   animate background { duration: Theme.quick; }
@@ -71,9 +75,11 @@ component Quick inherits Rectangle {
   property <length> w: root.width - 16px - Theme.knob;
   // swiping up closes it
   TouchArea { moved => { if (self.pressed && self.pressed-y - self.mouse-y > 24px) { App.quick-open(false); } } }
+  Rectangle { x: 0px; y: 0px; height: 52px; cache-rendering-hint: true;
   Text { x: 16px; y: 4px; text: App.clock; font-size: 34px; font-weight: 700; color: Theme.text; }
   Text { x: 126px; y: 7px; text: App.date; font-size: 16px; color: Theme.text; }
   Text { x: 126px; y: 27px; width: root.w - 110px; text: (App.temp != "" ? App.temp + " " + App.sky-text + ".  " : "") + (App.phone-on ? "Phone connected" : "Phone not connected") + (App.phone-battery >= 0 ? ", " + App.phone-battery + "%" : (App.phone-on && !App.online ? ", no internet" : "")); font-size: 16px; color: App.phone-on ? Theme.dim : Theme.warn; overflow: elide; }
+  }
   Rectangle {
     x: 16px; y: 54px; width: root.w; height: 52px; border-radius: 26px; background: Theme.raised2; clip: true;
     Rectangle { x: 0px; width: max(52px, parent.width * App.bright / 100); border-radius: 26px; background: App.auto-bright ? #ffffff40 : (App.quick-edit && App.quick-sel == 0 ? Theme.accent : Theme.text); }
@@ -105,15 +111,11 @@ export component MainWindow inherits Window {
   property <bool> clock: App.sheet == Sheet.saver;
   property <bool> plain: App.page != Page.setup && !root.clock;
   property <bool> covered: App.player-open && player.y == 0px;
-  // While something slides over a page, that page is kept as one picture, and only drawn again if it changes.
-  property <bool> passing: (player.y != 0px && player.y != root.height) || (quick.y != 0px && quick.y != -root.qh) || keyboard.moving || sheets.moving
-    || (toast.y != toast.home && toast.y != toast.away) || (note.y != note.home && note.y != note.away) || (call.y != call.home && call.y != call.away) || (volume.y != volume.home && volume.y != volume.away);
   if App.page != Page.setup: Rectangle {
     // fully hidden while the player covers it, so the GPU draws one layer, not two
     visible: !root.covered && !root.clock;
-    cache-rendering-hint: root.passing;
     Rectangle {
-      x: 0px; width: 60px; background: #121212; cache-rendering-hint: true;
+      x: 0px; width: 60px; background: #121212;
       property <length> step: min(76px, (root.height - 16px) / 5);
       for b[i] in [
         { icon: @image-url("icons/home.svg"), page: Page.home }, { icon: @image-url("icons/search.svg"), page: Page.search }, { icon: @image-url("icons/library.svg"), page: Page.library },
@@ -124,13 +126,14 @@ export component MainWindow inherits Window {
       }
     }
     Rectangle {
-      x: 60px; width: root.width - 60px; y: Theme.top; height: root.height - 64px - Theme.top; clip: true;
-      Slide { width: 100%; height: 100%; on: App.page == Page.home; HomeView { width: 100%; height: 100%; } }
-      Slide { width: 100%; height: 100%; on: App.page == Page.library; LibraryView { width: 100%; height: 100%; } }
-      Slide { width: 100%; height: 100%; on: App.page == Page.detail; DetailView { width: 100%; height: 100%; } }
-      Slide { width: 100%; height: 100%; on: App.page == Page.search; SearchView { width: 100%; height: 100%; covered: keyboard.height - 60px; } }
-      Slide { width: 100%; height: 100%; on: App.page == Page.weather; WeatherView { width: 100%; height: 100%; } }
-      Slide { width: 100%; height: 100%; on: App.page == Page.settings; SettingsView { width: 100%; height: 100%; } }
+      x: 60px; width: root.width - 60px; y: Theme.top; height: root.height - 16px - Theme.top; clip: true;
+      // Pages end at the bar at the bottom. Their lists go on behind it, to have what comes next ready.
+      Slide { width: 100%; height: parent.height - 48px; on: App.page == Page.home; HomeView { width: 100%; height: 100%; } }
+      Slide { width: 100%; height: parent.height - 48px; on: App.page == Page.library; LibraryView { width: 100%; height: 100%; } }
+      Slide { width: 100%; height: parent.height - 48px; on: App.page == Page.detail; DetailView { width: 100%; height: 100%; } }
+      Slide { width: 100%; height: parent.height - 48px; on: App.page == Page.search; SearchView { width: 100%; height: 100%; covered: keyboard.height - 60px; } }
+      Slide { width: 100%; height: parent.height - 48px; on: App.page == Page.weather; WeatherView { width: 100%; height: 100%; } }
+      Slide { width: 100%; height: parent.height - 48px; on: App.page == Page.settings; SettingsView { width: 100%; height: 100%; } }
     }
     MiniPlayer { x: 60px; y: root.height - 64px; width: root.width - 60px; }
   }
@@ -138,7 +141,6 @@ export component MainWindow inherits Window {
     width: root.width; height: root.height; x: 0px;
     y: App.player-open ? 0px : root.height;
     visible: self.y < root.height && !root.clock;
-    cache-rendering-hint: root.passing;
     animate y { duration: 260ms; easing: cubic-bezier(0.2, 0.8, 0.3, 1); }
   }
   // only ever on the one page that takes text, so it cannot be left behind on another
@@ -162,13 +164,12 @@ export component MainWindow inherits Window {
   // quick settings, pulled down from the status bar
   property <length> qh: 274px;
   if root.plain && quick.y > -root.qh: Rectangle {
-    Rectangle { background: #000000; opacity: 0.55 * (1 + quick.y / root.qh); }
+    Rectangle { background: #000000.with-alpha(0.55 * (1 + quick.y / root.qh)); }
     TouchArea { clicked => { App.quick-open(false); } }
   }
   quick := Quick {
     height: root.qh; y: puller.far ? min(0px, puller.mouse-y - root.qh) : (App.quick ? 0px : -root.qh);
     visible: self.y > -root.qh;
-    cache-rendering-hint: root.passing;
     animate y { duration: puller.far ? 0ms : 220ms; easing: ease-out; }
   }
   puller := TouchArea {
@@ -189,7 +190,7 @@ export component MainWindow inherits Window {
     Rectangle { x: 60px; width: 230px; height: 8px; border-radius: 4px; background: #ffffff26; Rectangle { x: 0px; width: parent.width * App.volume / 100; border-radius: 4px; background: Theme.accent; animate width { duration: 90ms; } } }
     Text { x: 300px; width: 44px; text: App.volume; font-size: 18px; font-weight: 700; color: Theme.text; horizontal-alignment: right; vertical-alignment: center; }
   }
-  toast := Rectangle {
+  toast := Rectangle { cache-rendering-hint: true;
     property <length> home: 16px; property <length> away: -60px;
     x: (root.width - self.width) / 2; y: App.toast-shown ? self.home : self.away; width: min(520px, tt.preferred-width + 52px); height: 50px; border-radius: 25px; background: Theme.text;
     visible: self.y > -58px;
@@ -200,7 +201,7 @@ export component MainWindow inherits Window {
 
   // a notification: one card, gone by itself, and never over the middle of the screen
   if note.y > -note.height: Rectangle { x: note.x - 1px; y: note.y - 1px; width: note.width + 2px; height: note.height + 2px; border-radius: 19px; background: #ffffff1c; }
-  note := Rectangle {
+  note := Rectangle { cache-rendering-hint: true;
     property <length> home: 6px; property <length> away: -70px;
     x: 76px; width: root.width - 80px - Theme.knob; height: 62px; y: App.note-shown && App.call == "" ? self.home : self.away; border-radius: 18px; background: #2a2a2a;
     visible: self.y > -self.height;
@@ -212,7 +213,7 @@ export component MainWindow inherits Window {
     TouchArea { clicked => { App.hide-note(); } }
   }
   // a call, in the same place
-  call := Rectangle {
+  call := Rectangle { cache-rendering-hint: true;
     property <length> home: 6px; property <length> away: -76px;
     x: 76px; width: root.width - 80px - Theme.knob; height: 70px; y: App.call != "" ? self.home : self.away; border-radius: 20px; background: #2a2a2a; border-width: 1px; border-color: #ffffff1c;
     visible: self.y > -self.height;
