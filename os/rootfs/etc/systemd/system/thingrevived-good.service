@@ -1,9 +1,10 @@
 [Unit]
 Description=Tell the boot loader this start worked
-After=mnt-uboot\x2denv.mount
+RequiresMountsFor=/mnt/uboot-env
 ConditionPathExists=/mnt/uboot-env/uboot.env
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/bin/fw_setenv slot_a_tries 3
+TimeoutStartSec=130
+ExecStart=/usr/lib/thingrevived/good

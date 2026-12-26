@@ -1,0 +1,12 @@
+[Unit]
+Description=Install an update from the phone app
+RequiresMountsFor=/mnt/uboot-env /var
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/thingrevived --install-update
+TimeoutStartSec=30min
+# the screen and the music come first
+Nice=5
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7

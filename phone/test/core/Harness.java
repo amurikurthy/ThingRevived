@@ -64,12 +64,16 @@ public final class Harness implements Phone {
     public boolean control(String what, long ms) { log.append("control ").append(what).append('\n'); return phone.optBoolean("spotify"); }
     public void wakeSpotify(boolean open) { log.append("wake ").append(open).append('\n'); }
     public void call(String key, String what) throws Trouble { log.append("call ").append(key).append(' ').append(what).append('\n'); if (key.equals("stuck")) throw new Trouble("refused"); }
+    static final String CAR = System.getenv("CAR");
+    public org.json.JSONArray upNext() { return phone.optJSONArray("queue") == null ? new org.json.JSONArray() : phone.optJSONArray("queue"); }
+    public JSONObject car() { try { return CAR == null ? null : new JSONObject(java.nio.file.Files.readString(java.nio.file.Path.of(CAR, "car.json"))); } catch (IOException | JSONException e) { throw new AssertionError(e); } }
+    public byte[] carPart(long at, int size) throws IOException { try (java.io.RandomAccessFile f = new java.io.RandomAccessFile(new java.io.File(CAR, "car.update"), "r")) { byte[] b = new byte[size]; f.seek(at); f.readFully(b); return b; } }
     public void linkChanged() { Link l = link; if (l != null) l.tell(status("status")); }
     public String base(String name, String real) { return services + switch (name) { case "ACCOUNTS" -> "/acc"; case "API" -> "/api"; default -> "/" + name.toLowerCase().replace("lrclib", "lrc"); }; }
 
     JSONObject status(String news) {
         try { return new JSONObject().put("news", news).put("protocol", Link.PROTOCOL).put("version", "test").put("time", System.currentTimeMillis()).put("zone", "America/New_York")
-            .put("battery", phone.optInt("battery", 80)).put("online", phone.optBoolean("online", true)).put("linked", questions.spotify.linked()).put("days", questions.spotify.daysLeft()); } catch (JSONException e) { throw new AssertionError(e); }
+            .put("battery", phone.optInt("battery", 80)).put("online", phone.optBoolean("online", true)).put("linked", questions.spotify.linked()).put("days", questions.spotify.daysLeft()).put("car", car()); } catch (JSONException e) { throw new AssertionError(e); }
     }
 
     /** What a person does in the browser: Spotify's page, Agree, and back through docs/index.html. */

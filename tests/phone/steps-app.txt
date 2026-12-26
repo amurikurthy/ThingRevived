@@ -1,4 +1,4 @@
-# With APP=1: the phone's app does everything, and tethering is off.
+# With APP=1: the phone's app does everything.
 until renderer: 60
 wait 17
 shot a1-code

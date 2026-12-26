@@ -1,0 +1,3 @@
+#!/bin/sh
+# Puts the update that the app brought over from the phone into the half of the storage that is not in use.
+systemctl start --no-block thingrevived-update.service

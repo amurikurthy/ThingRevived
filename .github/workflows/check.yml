@@ -13,12 +13,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libfontconfig1-dev python3-pil
-      - run: cd app && cargo test --locked && cargo build --locked --features shots
-      - run: tests/app.sh
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: screens, path: out/shots }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libfontconfig1-dev
+      - run: cd app && cargo test --locked
   phone:
     runs-on: ubuntu-24.04
     steps:
@@ -29,10 +25,10 @@ jobs:
       - run: phone/build.sh
       - run: phone/test.sh
       - run: cd app && cargo build --locked --features shots
-      - run: tests/app.sh phone
+      - run: tests/app.sh
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: phone-screens, path: "out/*phone*" }
+        with: { name: screens, path: out }
   car:
     # the app for the Car Thing itself, on the same system it runs on there, for docs/USB.md
     runs-on: ubuntu-24.04-arm

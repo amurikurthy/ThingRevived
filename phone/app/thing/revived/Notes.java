@@ -9,8 +9,10 @@ import android.content.ComponentName;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.drawable.Drawable;
+import android.media.MediaDescription;
 import android.media.MediaMetadata;
 import android.media.session.MediaController;
+import android.media.session.MediaSession;
 import android.media.session.MediaSessionManager;
 import android.media.session.PlaybackState;
 import android.os.Build;
@@ -24,8 +26,10 @@ import android.telecom.TelecomManager;
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import thing.revived.core.Link;
@@ -72,6 +76,7 @@ public final class Notes extends NotificationListenerService {
     private final MediaController.Callback watch = new MediaController.Callback() {
         @Override public void onMetadataChanged(MediaMetadata m) { soon(); }
         @Override public void onPlaybackStateChanged(PlaybackState s) { soon(); }
+        @Override public void onQueueChanged(List<MediaSession.QueueItem> q) { soon(); }
         @Override public void onSessionDestroyed() { soon(); }
     };
     private final Runnable tell = this::tellPlayer;
@@ -105,6 +110,9 @@ public final class Notes extends NotificationListenerService {
                 if (plays(c) && s.getLastPositionUpdateTime() > 0) at += (long) ((SystemClock.elapsedRealtime() - s.getLastPositionUpdateTime()) * s.getPlaybackSpeed());
                 o.put("app", name(c.getPackageName())).put("title", title(c)).put("artist", artist == null ? "" : artist).put("album", album == null ? "" : album)
                     .put("length", Math.max(0, m.getLong(MediaMetadata.METADATA_KEY_DURATION))).put("on", plays(c)).put("seek", s != null && (s.getActions() & PlaybackState.ACTION_SEEK_TO) != 0);
+                if (s != null) for (PlaybackState.CustomAction x : s.getCustomActions()) extra(o, x.getAction());
+                List<MediaSession.QueueItem> next = c.getQueue();
+                o.put("queue", next != null && !next.isEmpty());
                 String same = o + " " + (at / 1500 - (plays(c) ? SystemClock.elapsedRealtime() / 1500 : 0));
                 if (same.equals(told)) return;
                 told = same;
@@ -113,6 +121,56 @@ public final class Notes extends NotificationListenerService {
             Hub.of(this).tell(o);
         } catch (JSONException e) { throw new AssertionError(e); }
     }
+    /**
+     * The buttons that a player adds to the usual ones. Their names say what a press would do, so they also
+     * say how things stand. These are the names that Spotify gives them; players that use others show no
+     * such button on the Car Thing.
+     */
+    private static void extra(JSONObject o, String name) throws JSONException {
+        String n = name.toUpperCase(Locale.ROOT);
+        if (n.contains("SHUFFLE")) { if (n.endsWith("ON")) o.put("shuffle", false); else if (n.endsWith("OFF")) o.put("shuffle", true); }
+        else if (n.contains("REPEAT")) { if (n.endsWith("ALL_ON")) o.put("repeat", "off"); else if (n.endsWith("ONE_ON")) o.put("repeat", "context"); else if (n.endsWith("OFF")) o.put("repeat", "track"); }
+        else if (n.contains("ADD_TO_COLLECTION")) o.put("liked", false);
+        else if (n.contains("REMOVE_FROM_COLLECTION")) o.put("liked", true);
+    }
+    /** Presses the player's own button. */
+    private boolean press(MediaController c, String... names) {
+        PlaybackState s = c.getPlaybackState();
+        if (s != null) for (PlaybackState.CustomAction x : s.getCustomActions()) for (String n : names) if (x.getAction().toUpperCase(Locale.ROOT).contains(n)) { c.getTransportControls().sendCustomAction(x, x.getExtras()); return true; }
+        return false;
+    }
+    /** What the Car Thing asks of the player that is on. */
+    void player(JSONObject n) {
+        String what = n.optString("do");
+        MediaController c = current();
+        if (c == null) return;
+        switch (what) {
+            case "shuffle": press(c, "SHUFFLE"); break;
+            // its button goes around in the same order as the Car Thing's
+            case "repeat": press(c, "REPEAT"); break;
+            case "like": press(c, n.optBoolean("on") ? "ADD_TO_COLLECTION" : "REMOVE_FROM_COLLECTION"); break;
+            case "queue": c.getTransportControls().skipToQueueItem(n.optLong("id")); break;
+            default: control(null, what, n.optLong("ms"));
+        }
+    }
+    JSONArray upNext() {
+        JSONArray out = new JSONArray();
+        MediaController c = current();
+        List<MediaSession.QueueItem> q = c == null ? null : c.getQueue();
+        if (q == null) return out;
+        long now = c.getPlaybackState() == null ? -1 : c.getPlaybackState().getActiveQueueItemId();
+        // some players list what was before as well
+        int from = 0;
+        for (int i = 0; i < q.size(); i++) if (q.get(i).getQueueId() == now) from = i + 1;
+        try {
+            for (int i = from; i < q.size() && out.length() < 50; i++) {
+                MediaDescription d = q.get(i).getDescription();
+                if (d.getTitle() != null) out.put(new JSONObject().put("id", q.get(i).getQueueId()).put("title", cut(d.getTitle().toString(), 100)).put("artist", d.getSubtitle() == null ? "" : cut(d.getSubtitle().toString(), 100)));
+            }
+        } catch (JSONException e) { throw new AssertionError(e); }
+        return out;
+    }
+    boolean has(String app) { return players.stream().anyMatch(c -> c.getPackageName().equals(app) && !title(c).isEmpty()); }
     Bitmap cover(String title) {
         for (MediaController c : players) if (title(c).equals(title)) {
             MediaMetadata m = c.getMetadata();

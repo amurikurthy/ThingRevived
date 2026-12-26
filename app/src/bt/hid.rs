@@ -13,7 +13,7 @@ pub const PSM_INTERRUPT: u16 = 0x13;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(u16)]
-pub enum Key { Next = 0xB5, Previous = 0xB6, PlayPause = 0xCD, Mute = 0xE2, VolumeUp = 0xE9, VolumeDown = 0xEA }
+pub enum Key { Next = 0xB5, Previous = 0xB6, PlayPause = 0xCD, VolumeUp = 0xE9, VolumeDown = 0xEA }
 
 /// Report 1: one 16-bit consumer usage.
 pub const DESCRIPTOR: &[u8] = &[

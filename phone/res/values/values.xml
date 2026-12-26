@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <color name="back">#0B0D0C</color>
+  <color name="back">#0B0B0B</color>
   <style name="Theme" parent="@android:style/Theme.DeviceDefault.NoActionBar">
     <item name="android:windowBackground">@color/back</item>
-    <item name="android:colorAccent">#FFB454</item>
+    <item name="android:colorAccent">#1ED760</item>
     <item name="android:windowLightStatusBar">false</item>
   </style>
 </resources>

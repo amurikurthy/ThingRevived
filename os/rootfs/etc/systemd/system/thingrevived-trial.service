@@ -1,0 +1,10 @@
+[Unit]
+Description=Go back if an update does not start
+RequiresMountsFor=/mnt/uboot-env
+ConditionPathExists=/mnt/uboot-env/uboot.env
+
+[Service]
+ExecStart=/usr/lib/thingrevived/good trial
+
+[Install]
+WantedBy=multi-user.target

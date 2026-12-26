@@ -1,33 +1,38 @@
 //! ThingRevived: a native music screen for the Spotify Car Thing.
-#![allow(dead_code)]
 mod app;
 mod art;
+#[cfg(feature = "bench")]
+mod bench;
 mod bt;
 mod device;
 mod input;
+mod keys;
 #[cfg(target_arch = "aarch64")]
 mod kms;
 mod link;
 mod lyrics;
 mod models;
 mod net;
+#[cfg_attr(not(target_arch = "aarch64"), allow(dead_code))]
 mod pace;
+#[cfg_attr(not(target_arch = "aarch64"), allow(dead_code))]
 mod perf;
-mod radar;
 mod settings;
 #[cfg(feature = "shots")]
 mod shots;
 mod spotify;
+mod touch;
+mod tour;
+mod update;
 mod weather;
 
 slint::include_modules!();
 
-/// Pixels of the panel for one unit in app/ui. The panel is small and seen from a distance, so
-/// everything is drawn larger; the window there is 800 by 480 divided by this.
-pub const SCALE: f32 = 1.25;
-
 fn main() {
-    #[cfg(feature = "shots")]
+    if std::env::args().nth(1).as_deref() == Some("--install-update") { std::process::exit(update::install()); }
+    #[cfg(feature = "bench")]
+    return bench::run();
+    #[cfg(all(feature = "shots", not(feature = "bench")))]
     return shots::run();
     #[cfg(not(feature = "shots"))]
     {

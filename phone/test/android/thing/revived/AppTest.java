@@ -26,7 +26,7 @@ public class AppTest {
         in.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), page instanceof ScrollView ? 0 : View.MeasureSpec.makeMeasureSpec(2992, View.MeasureSpec.EXACTLY));
         in.layout(0, 0, w, in.getMeasuredHeight());
         Bitmap b = Bitmap.createBitmap(w, in.getMeasuredHeight(), Bitmap.Config.ARGB_8888);
-        Canvas c = new Canvas(b); c.drawColor(0xFF0B0D0C); in.draw(c);
+        Canvas c = new Canvas(b); c.drawColor(0xFF0B0B0B); in.draw(c);
         try (OutputStream o = new FileOutputStream(System.getProperty("shots") + "/" + name + ".png")) { b.compress(Bitmap.CompressFormat.PNG, 100, o); }
     }
 
@@ -63,10 +63,66 @@ public class AppTest {
     @Test public void ready() throws Exception {
         app("com.spotify.music", "Spotify");
         grant(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.ANSWER_PHONE_CALLS);
-        hub().keep("client_id", "ab".repeat(16)); hub().keep("refresh", "x"); hub().keep("approved", "" + System.currentTimeMillis()); hub().keep("car_version", "0.2.0");
+        hub().keep("client_id", "ab".repeat(16)); hub().keep("refresh", "x"); hub().keep("approved", "" + System.currentTimeMillis()); hub().keep("car_version", "0.3.0"); hub().keep("car_layout", "3");
         connect();
         Activity a = Robolectric.buildActivity(MainActivity.class).setup().get();
         shoot(a, "ready");
+        // an app that brings a newer system for the Car Thing says so, but not to one that can't take it
+        java.lang.reflect.Field f = Hub.class.getDeclaredField("car"), g = Hub.class.getDeclaredField("lookedForCar"); f.setAccessible(true); g.setAccessible(true);
+        f.set(hub(), new org.json.JSONObject().put("version", "0.3.1").put("layout", 3).put("size", 5)); g.set(hub(), true);
+        hub().screen.run();
+        shoot(a, "update");
+        java.util.ArrayList<View> v = new java.util.ArrayList<>();
+        a.getWindow().getDecorView().findViewsWithText(v, "Update the Car Thing", View.FIND_VIEWS_WITH_TEXT);
+        String t = after(() -> v.get(0).performClick());
+        assertTrue(t, t.contains("update.start") && t.contains("0.3.1"));
+        assertTrue(hub().carIsBehind());
+        hub().keep("car_layout", ""); assertFalse(hub().carIsBehind());
+        hub().keep("car_layout", "3"); hub().keep("car_version", "0.3.1"); assertFalse(hub().carIsBehind());
+    }
+
+    @Test public void spotifyWakes() throws Exception {
+        app("com.spotify.music", "Spotify");
+        connect();
+        Notes.now = Robolectric.buildService(Notes.class).create().get();
+        ShadowLooperOf.idle(7000);
+        assertNull("nothing by itself", opened());
+        hub().getSpotifyReady();
+        ShadowLooperOf.idle(2000);
+        assertNull("first without showing anything", opened());
+        ShadowLooperOf.idle(6000);
+        Intent i = opened();
+        assertEquals("com.spotify.music", i.getPackage());
+        // not again each time the link drops for a moment
+        hub().getSpotifyReady(); ShadowLooperOf.idle(9000);
+        assertNull(opened());
+    }
+    @Test public void spotifyStaysAsleepIfAsked() throws Exception {
+        app("com.spotify.music", "Spotify");
+        connect();
+        Notes.now = Robolectric.buildService(Notes.class).create().get();
+        hub().set("wake_spotify", false);
+        hub().getSpotifyReady(); ShadowLooperOf.idle(9000);
+        assertNull(opened());
+    }
+    Intent opened() { return Shadows.shadowOf(hub()).getNextStartedActivity(); }
+    static final class ShadowLooperOf { static void idle(long ms) { Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(ms)); } }
+
+    @Test public void releases() throws Exception {
+        com.sun.net.httpserver.HttpServer s = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        String[] answer = { "{\"tag_name\":\"v0.10.0\",\"assets\":[{\"name\":\"notes.txt\",\"size\":1,\"browser_download_url\":\"x\"},{\"name\":\"ThingRevived-0.10.0.apk\",\"size\":7,\"browser_download_url\":\"http://x/a.apk\"}]}" };
+        int[] status = { 200 };
+        s.createContext("/repos/amurikurthy/ThingRevived/releases/latest", x -> { byte[] b = answer[0].getBytes(); x.sendResponseHeaders(status[0], b.length); x.getResponseBody().write(b); x.close(); });
+        s.start();
+        thing.revived.core.Phone p = (thing.revived.core.Phone) java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[] { thing.revived.core.Phone.class }, (o, m, a) -> "http://127.0.0.1:" + s.getAddress().getPort());
+        thing.revived.core.Release r = thing.revived.core.Release.newer(p, "0.3.0");
+        assertEquals("0.10.0 http://x/a.apk 7", r.version + " " + r.file + " " + r.size);
+        assertNull(thing.revived.core.Release.newer(p, "0.10.0"));
+        assertNull(thing.revived.core.Release.newer(p, "1.0"));
+        status[0] = 404; assertNull(thing.revived.core.Release.newer(p, "0.3.0"));
+        s.stop(0);
+        // a file from anywhere but the project's own releases is not taken
+        assertFalse("http://x/a.apk".startsWith("https://github.com/amurikurthy/ThingRevived/releases/download/"));
     }
     @Test public void restricted() throws Exception {
         MainActivity a = Robolectric.buildActivity(MainActivity.class).setup().get();
@@ -170,6 +226,13 @@ public class AppTest {
         BitmapFactory.Options o = new BitmapFactory.Options(); BitmapFactory.decodeByteArray(j, 0, j.length, o);
         assertEquals("image/jpeg 300", o.outMimeType + " " + o.outWidth);
         assertNull(hub().coverNow("Another", ""));
+        // the buttons that Spotify adds, by the names it gives them
+        android.media.session.PlaybackState.Builder with = new android.media.session.PlaybackState.Builder().setState(3, 61000, 1f);
+        for (String x : new String[] { "TURN_SHUFFLE_ON", "TURN_REPEAT_ONE_ON", "REMOVE_FROM_COLLECTION" }) with.addCustomAction(x, x, R.drawable.small);
+        f.setPlaybackState(with.build());
+        t = after(() -> f.executeOnPlaybackStateChanged(m.getPlaybackState()));
+        assertTrue(t, t.contains("\"shuffle\":false") && t.contains("\"repeat\":\"context\"") && t.contains("\"liked\":true"));
+        assertEquals(0, n.upNext().length());
         f.setPlaybackState(new android.media.session.PlaybackState.Builder().setState(2, 62000, 0f).build());
         t = after(() -> f.executeOnPlaybackStateChanged(m.getPlaybackState()));
         assertTrue(t, t.contains("\"on\":false") && t.contains("\"at\":62000"));

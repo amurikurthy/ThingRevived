@@ -45,16 +45,6 @@ def art(n):
 
 
 def png(im): f = io.BytesIO(); im.save(f, "PNG"); return f.getvalue()
-def rain(t, z):
-    im = Image.new("RGBA", (512, 512)); d = ImageDraw.Draw(im); at = (t // 600) % 13 * 14 - 90
-    for i in range(7): d.ellipse([at + i * 52, 90 + i * 40, at + i * 52 + 130, 90 + i * 40 + 90], fill=[(136, 221, 238, 255), (0, 163, 224, 255), (0, 119, 170, 255), (0, 85, 136, 255), (255, 238, 0, 255)][i % 5])
-    return png(im.filter(ImageFilter.GaussianBlur(9)))
-def paper(z, x, y):  # an invented map: land, one lake, roads and a name
-    im = Image.new("RGB", (256, 256), (242, 239, 233)); d = ImageDraw.Draw(im); r = random.Random(x * 1000 + y)
-    if (x + y) % 3 == 0: d.ellipse([40, 30, 230, 200], fill=(170, 211, 223))
-    for i in range(4): d.line([(0, r.randint(0, 255)), (255, r.randint(0, 255))], fill=(232, 146, 162) if i == 0 else (255, 255, 255), width=3)
-    d.text((90, 120), SONGS[(x + y) % 20], fill=(60, 60, 60))
-    return png(im.convert("P", palette=Image.ADAPTIVE))
 
 
 def jpeg(n, size):
@@ -134,13 +124,6 @@ class H(BaseHTTPRequestHandler):
         if p.startswith("/mb/"): return self.send({"releases": [{"id": "77", "score": 100}], "recordings": []})
         if p.startswith("/caa/"): return self.send(jpeg(77, 500), kind="image/jpeg")
         if p.startswith("/geo/"): return self.send({"results": [{"name": "Lakeside", "admin1": "Ohio", "latitude": 41.5, "longitude": -82.7}, {"name": "Lakeside", "admin1": "Montana", "latitude": 48.0, "longitude": -114.2}]})
-        if p == "/radar/public/weather-maps.json":
-            now = int(time.time()) // 600 * 600
-            return self.send({"version": "2.0", "generated": now, "host": f"http://{HOST}/tiles", "radar": {"past": [{"time": now - 600 * i, "path": f"/v2/radar/{now - 600 * i}"} for i in range(12, -1, -1)]}})
-        if p.startswith("/tiles/"):
-            f = p.split("/"); assert f[5:7] in (["512", "6"], ["512", "7"]) and f[7] == "41.50" and f[8] == "-82.70" and f[9:] == ["2", "1_1.png"], p
-            return self.send(rain(int(f[4]), int(f[6])), kind="image/png")
-        if p.startswith("/map/"): _, _, z, x, y = p.split("/"); assert self.headers["User-Agent"].startswith("ThingRevived/"); return self.send(paper(int(z), int(x), int(y.split(".")[0])), kind="image/png")
         if p.startswith("/meteo/"):
             days = [time.strftime("%Y-%m-%d", time.gmtime(time.time() + 86400 * i)) for i in range(6)]
             hours = {"time": [time.strftime("%Y-%m-%dT%H:00", time.gmtime(1798131600 + 3600 * i)) for i in range(9)], "temperature_2m": [30.6, 30, 29, 28, 26, 25, 24, 22, 21], "weather_code": [73, 73, 71, 3, 3, 2, 0, 0, 0], "is_day": [1, 1, 0, 0, 0, 0, 0, 0, 0], "precipitation_probability": [80, 75, 60, 30, 15, 5, 0, 0, 0]}

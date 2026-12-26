@@ -141,6 +141,18 @@ fn listen(from: &mut impl Read, link: &Link, news: impl Fn(Message)) -> std::io:
     }
 }
 
+/// The same trouble again and again is one line in the log.
+pub fn say_once(what: &'static str, why: &impl std::fmt::Display) {
+    static LAST: Mutex<Vec<(&str, String)>> = Mutex::new(Vec::new());
+    let (why, mut last) = (why.to_string(), LAST.lock().unwrap());
+    match last.iter_mut().find(|(w, _)| *w == what) {
+        Some((_, l)) if *l == why => return,
+        Some((_, l)) => *l = why.clone(),
+        None => last.push((what, why.clone())),
+    }
+    eprintln!("{what}: {why}");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

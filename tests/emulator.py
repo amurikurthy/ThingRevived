@@ -3,8 +3,8 @@
 
   emulator.py FLASHED.img OUT_DIR [--seconds 60] [--env NAME=VALUE ...] [--serial SOCKET] [--script FILE]
 
-The boot loader, the panel, the Mali graphics chip and the radio are not there: QEMU gives a plain
-ARM board. Drawing falls back to the processor, so nothing here says anything about speed.
+The panel, the Mali graphics chip and the radio are not there: QEMU gives a plain ARM board, and this
+program does what the boot loader would. Drawing falls back to the processor, so nothing here says anything about speed.
 """
 import argparse, json, os, pathlib, re, socket, subprocess, sys, time
 from PIL import Image
@@ -20,31 +20,62 @@ p.add_argument("--extra", default="", help="more words for the kernel command li
 a = p.parse_args()
 out = pathlib.Path(a.out); out.mkdir(parents=True, exist_ok=True)
 
-# take the kernel and its command line from the flashed boot partition, as the boot loader would
-boot = f"{a.disk}@@16M"
-for f in ("Image", "extlinux.conf"): subprocess.run(["mcopy", "-n", "-o", "-i", boot, f"::extlinux/{f}", str(out / f)], check=True)
-line = re.search(r"^\s*APPEND (.*)$", (out / "extlinux.conf").read_text(), re.M).group(1).replace("${slot}", "a")
-line = line.replace("console=ttyAML0,115200n8", "console=ttyAMA0") + " systemd.journald.forward_to_console=1 systemd.log_level=info " + " ".join(f"systemd.setenv={e}" for e in a.env) + " " + a.extra
+def partitions():
+    """name: first byte, from the partition table"""
+    with open(a.disk, "rb") as f: f.seek(1024); t = f.read(128 * 128)
+    return {t[i + 56:i + 128].decode("utf-16-le").rstrip("\0"): int.from_bytes(t[i + 32:i + 40], "little") * 512 for i in range(0, len(t), 128) if any(t[i:i + 16])}
+def choose():
+    """Which half to start, as `ab_boot` in the Car Thing's U-Boot decides it, with its counting of tries."""
+    disk, file = f"{a.disk}@@{partitions()['env']}", out / "uboot.env"
+    subprocess.run(["mcopy", "-n", "-o", "-i", disk, "::uboot.env", str(file)], check=True)
+    v = dict(x.split("=", 1) for x in file.read_bytes()[4:].split(b"\0\0")[0].decode().split("\0"))
+    while True:
+        slot = "b" if v.get("slot_active") == "b" else "a"
+        n = int(v.get(f"slot_{slot}_tries", 3))
+        if n > 0: break
+        other = "a" if slot == "b" else "b"
+        print(f"        boot loader: {slot} did not work, going to {other}")
+        v["slot_active"] = other; v[f"slot_{other}_tries"] = "3"
+    v[f"slot_{slot}_tries"], v["slot"] = str(n - 1), slot
+    txt = out / "uboot.txt"; txt.write_text("".join(f"{k}={x}\n" for k, x in v.items()))
+    subprocess.run(["mkenvimage", "-s", "0x10000", "-o", str(file), str(txt)], check=True)
+    if a.keep: subprocess.run(["mcopy", "-n", "-o", "-i", disk, str(file), "::uboot.env"], check=True)
+    return slot
 qmp = out / "qmp.sock"
-if qmp.exists(): qmp.unlink()
-log = open(out / "console.log", "w")
-cmd = ["qemu-system-aarch64", "-M", "virt", "-cpu", "cortex-a53", "-smp", "4", "-m", "512", "-accel", "tcg,thread=multi", "-display", "none", "-kernel", str(out / "Image"), "-append", line,
-       "-drive", f"file={a.disk},format=raw,if=none,id=d,snapshot={'off' if a.keep else 'on'}", "-device", "virtio-blk-device,drive=d",
-       "-global", "virtio-mmio.force-legacy=false", "-device", "virtio-gpu-device,xres=480,yres=800", "-device", "virtio-keyboard-device", "-device", "virtio-multitouch-device",
-       "-netdev", "user,id=n", "-device", "virtio-net-device,netdev=n", "-serial", "stdio", "-qmp", f"unix:{qmp},server=on,wait=off"]
-if a.serial: cmd += ["-chardev", f"socket,id=bt,path={a.serial}", "-device", "virtio-serial-device", "-device", "virtconsole,chardev=bt"]
 start = time.time()
-vm = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
-while not qmp.exists():
-    if vm.poll() is not None: sys.exit((out / "console.log").read_text())
-    time.sleep(0.1)
-s = socket.socket(socket.AF_UNIX); s.connect(str(qmp)); f = s.makefile("rw")
+(out / "console.log").write_text("")
+vm = s = f = None
+def begin():
+    global vm, s, f
+    slot = choose()
+    # the kernel and its command line come from the boot partition, as the boot loader would take them
+    for n in ("Image", "extlinux.conf"): subprocess.run(["mcopy", "-n", "-o", "-i", f"{a.disk}@@{partitions()['boot_' + slot]}", f"::extlinux/{n}", str(out / n)], check=True)
+    line = re.search(r"^\s*APPEND (.*)$", (out / "extlinux.conf").read_text(), re.M).group(1).replace("${slot}", slot)
+    line = line.replace("console=ttyAML0,115200n8", "console=ttyAMA0") + " systemd.journald.forward_to_console=1 systemd.log_level=info " + " ".join(f"systemd.setenv={e}" for e in a.env) + " " + a.extra
+    if qmp.exists(): qmp.unlink()
+    cmd = ["qemu-system-aarch64", "-M", "virt", "-cpu", "cortex-a53", "-smp", "4", "-m", "512", "-accel", "tcg,thread=multi", "-display", "none", "-no-reboot", "-kernel", str(out / "Image"), "-append", line,
+           "-drive", f"file={a.disk},format=raw,if=none,id=d,snapshot={'off' if a.keep else 'on'}", "-device", "virtio-blk-device,drive=d",
+           "-global", "virtio-mmio.force-legacy=false", "-device", "virtio-gpu-device,xres=480,yres=800", "-device", "virtio-keyboard-device", "-device", "virtio-multitouch-device",
+           "-netdev", "user,id=n", "-device", "virtio-net-device,netdev=n", "-serial", "stdio", "-qmp", f"unix:{qmp},server=on,wait=off"]
+    if a.serial: cmd += ["-chardev", f"socket,id=bt,path={a.serial}", "-device", "virtio-serial-device", "-device", "virtconsole,chardev=bt"]
+    print(f"{time.time() - start:6.1f}s  starts from {slot}")
+    vm = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=open(out / "console.log", "a"), stderr=subprocess.STDOUT)
+    while not qmp.exists():
+        if vm.poll() is not None: sys.exit((out / "console.log").read_text())
+        time.sleep(0.1)
+    s = socket.socket(socket.AF_UNIX); s.connect(str(qmp)); f = s.makefile("rw")
+    f.readline(); ask("qmp_capabilities")
 def ask(cmd, **args):
     f.write(json.dumps({"execute": cmd, "arguments": args}) + "\n"); f.flush()
     while True:
         r = json.loads(f.readline())
         if "return" in r or "error" in r: return r
-f.readline(); ask("qmp_capabilities")
+def still_on():
+    """A machine that restarted itself starts again, if it runs on a disk that it can write to."""
+    if vm.poll() is None: return True
+    if a.keep: begin()
+    return a.keep
+begin()
 
 
 def shot(name):
@@ -72,21 +103,27 @@ def touch(x, y, x2=None, y2=None, seconds=0.3):
     ask("input-send-event", events=[mark("end", -1)])
 
 
-ok = True
+ok, seen = True, 0
 steps = pathlib.Path(a.script).read_text().splitlines() if a.script else [f"wait {a.seconds}", "shot screen"]
 for st in steps:
     w = st.split()
     if not w or w[0].startswith("#"): continue
-    if vm.poll() is not None: print("the machine stopped"); ok = False; break
-    if w[0] == "wait": time.sleep(float(w[1]))
+    if not still_on(): print("the machine stopped"); ok = False; break
+    if w[0] == "wait":
+        end = time.time() + float(w[1])
+        while time.time() < end and still_on(): time.sleep(min(0.5, max(0, end - time.time())))
     elif w[0] == "shot": shot(w[1])
     elif w[0] == "key": key(w[1], int(w[2]) if len(w) > 2 else 60)
     elif w[0] == "touch": touch(int(w[1]), int(w[2]))
     elif w[0] == "drag": touch(*map(int, w[1:5]))
     elif w[0] == "until":
-        text, limit = " ".join(w[1:-1]), time.time() + float(w[-1])
-        while time.time() < limit and text not in (out / "console.log").read_text(errors="replace"): time.sleep(0.5)
-        hit = text in (out / "console.log").read_text(errors="replace"); ok &= hit
-        print(f"{time.time() - start:6.1f}s  {'ok     ' if hit else 'FAILED '} {text}")
+        # looks behind what the last one found
+        text, limit, hit = " ".join(w[1:-1]), time.time() + float(w[-1]), -1
+        while hit < 0 and time.time() < limit and still_on():
+            hit = (out / "console.log").read_bytes().find(text.encode(), seen)
+            if hit < 0: time.sleep(0.5)
+        if hit >= 0: seen = hit + len(text)
+        ok &= hit >= 0
+        print(f"{time.time() - start:6.1f}s  {'ok     ' if hit >= 0 else 'FAILED '} {text}")
 ask("quit"); vm.wait(10)
 sys.exit(0 if ok else 1)

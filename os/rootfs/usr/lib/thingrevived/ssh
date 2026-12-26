@@ -18,7 +18,8 @@ cable() {
         ln -s "$G/functions/ncm.usb0" "$G/configs/c.1/"
     fi
     [ -n "$(cat "$G/UDC" 2>/dev/null)" ] || ls /sys/class/udc | head -n 1 > "$G/UDC" 2>/dev/null || true
-    networkctl reload || true
+    # nothing else here needs a network, so it only runs for the cable
+    systemctl start systemd-networkd.service || true
 }
 case "${1:-}" in
 on)
@@ -39,6 +40,7 @@ off)
     rm -f "$S/authorized_keys" /run/thingrevived/shadow
     systemctl stop thingrevived-ssh.service
     [ -d "$G" ] && echo "" > "$G/UDC" 2>/dev/null || true
+    systemctl stop systemd-networkd.socket systemd-networkd.service || true
     ;;
 *) echo "usage: ssh on|off|start" >&2; exit 2 ;;
 esac

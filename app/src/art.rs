@@ -2,7 +2,7 @@
 //!
 //! Pictures arrive in the UI at exactly the size they are drawn, with the rounded corners already
 //! in the pixels. The GPU then does one textured quad per cover: no scaling, no clip layers.
-use crate::models::{CARD, COVER, SMALL};
+use crate::models::sizes;
 use crate::net;
 use slint::{Rgba8Pixel, SharedPixelBuffer};
 use std::collections::HashMap;
@@ -136,7 +136,7 @@ impl Art {
                     for d in done { d(p.clone()); }
                     let _ = self.trim.send(());
                 }
-                Err((e, gone)) => { eprintln!("art: {e}"); m.lock().unwrap().failed(&w, gone); }
+                Err((e, gone)) => { crate::link::say_once("covers", &e); m.lock().unwrap().failed(&w, gone); }
             }
         }
     }
@@ -158,19 +158,14 @@ fn file(url: &str) -> std::path::PathBuf {
     disk().join(Sha256::digest(url.as_bytes())[..12].iter().map(|b| format!("{b:02x}")).collect::<String>())
 }
 
-/// Where a picture may be kept: whole, as a tether brings it, or as the phone app cut it to size.
-fn kept(url: &str, size: u32) -> Vec<std::path::PathBuf> {
-    let mut v = vec![file(url)];
-    v.extend([SMALL, CARD, COVER].into_iter().filter(|s| *s >= size).map(|s| file(&format!("{url}@{s}"))));
-    v
-}
+/// Pictures come from the phone cut to one of three sizes. A larger one that is here already will do.
+fn kept(url: &str, size: u32) -> Vec<std::path::PathBuf> { sizes().into_iter().filter(|s| *s >= size).map(|s| file(&format!("{url}@{s}"))).collect() }
 
 fn bytes(url: &str, size: u32) -> Result<Vec<u8>, String> {
     for f in kept(url, size) { if let Ok(b) = std::fs::read(&f) { return Ok(b); } }
-    let app = crate::link::current().is_some();
-    let cut = [SMALL, CARD, COVER].into_iter().find(|s| *s >= size).unwrap_or(COVER);
-    let f = if app { file(&format!("{url}@{cut}")) } else { file(url) };
-    let b = net::Want { name: "cover", with: serde_json::json!({ "url": url, "size": cut }), url: url.into(), secs: 20 }.bytes(3 << 20)?;
+    let cut = sizes().into_iter().find(|s| *s >= size).unwrap_or(size);
+    let f = file(&format!("{url}@{cut}"));
+    let b = net::bytes("cover", serde_json::json!({ "url": url, "size": cut }), 20)?;
     let _ = std::fs::create_dir_all(disk());
     // whole or not at all, so pulling the plug never leaves half a picture
     let t = f.with_extension(format!("{:?}", std::thread::current().id()).replace(|c: char| !c.is_ascii_digit(), ""));
@@ -237,22 +232,18 @@ pub fn tint(p: &Pixels) -> (u8, u8, u8) {
     ((r * k) as u8, (g * k) as u8, (b * k) as u8)
 }
 
-/// A cover for a song known only by name, from MusicBrainz and the Cover Art Archive.
+/// A cover for a song known only by name: what the phone's own player shows, or else from MusicBrainz and
+/// the Cover Art Archive.
 pub fn find_cover(title: &str, artist: &str, album: &str) -> Result<Option<String>, String> {
-    // the phone's own player usually has the picture
-    if let Some(l) = crate::link::current() {
-        if let Ok(m) = l.ask("cover.now", serde_json::json!({ "title": title, "artist": artist }), 6) { if let Some(u) = m.head["value"].as_str() { return Ok(Some(u.into())); } }
-    }
-    let mb = net::base("THINGREVIVED_MB", "https://musicbrainz.org");
-    let caa = net::base("THINGREVIVED_CAA", "https://coverartarchive.org");
+    if let Some(u) = net::json("cover.now", serde_json::json!({ "title": title, "artist": artist }), 6)?.as_str() { return Ok(Some(u.into())); }
     let clean = |s: &str| s.replace(['"', '\\'], " ");
     let artist = artist.split([',', ';']).next().unwrap_or("").trim().to_string();
     let mut tries = Vec::new();
-    if !album.is_empty() { tries.push((format!("{mb}/ws/2/release?fmt=json&limit=6&query="), format!("release:\"{}\" AND artist:\"{}\"", clean(crate::lyrics::plain_title(album)), clean(&artist)), "releases")); }
-    tries.push((format!("{mb}/ws/2/recording?fmt=json&limit=4&query="), format!("recording:\"{}\" AND artist:\"{}\"", clean(crate::lyrics::plain_title(title)), clean(&artist)), "recordings"));
-    for (i, (url, q, field)) in tries.into_iter().enumerate() {
-        if i > 0 { std::thread::sleep(std::time::Duration::from_millis(1100)); } // their limit is one a second
-        let v = net::Want { name: "cover.search", with: serde_json::json!({ "of": field, "query": q }), url: format!("{url}{}", net::encode(&q)), secs: 20 }.json()?;
+    if !album.is_empty() { tries.push((format!("release:\"{}\" AND artist:\"{}\"", clean(crate::lyrics::plain_title(album)), clean(&artist)), "releases")); }
+    tries.push((format!("recording:\"{}\" AND artist:\"{}\"", clean(crate::lyrics::plain_title(title)), clean(&artist)), "recordings"));
+    for (i, (q, field)) in tries.into_iter().enumerate() {
+        if i > 0 { std::thread::sleep(Duration::from_millis(1100)); } // their limit is one a second
+        let v = net::json("cover.search", serde_json::json!({ "of": field, "query": q }), 20)?;
         let mut ids = Vec::new();
         for x in v[field].as_array().into_iter().flatten() {
             if x["score"].as_i64().unwrap_or(0) < 85 { continue; }
@@ -260,11 +251,23 @@ pub fn find_cover(title: &str, artist: &str, album: &str) -> Result<Option<Strin
             else { ids.extend(x["releases"].as_array().into_iter().flatten().take(3).filter_map(|r| r["id"].as_str().map(String::from))); }
         }
         for id in ids.iter().take(4) {
-            let u = format!("{caa}/release/{id}/front-500");
-            if bytes(&u, COVER).is_ok() { return Ok(Some(u)); }
+            let u = format!("https://coverartarchive.org/release/{id}/front-500");
+            if bytes(&u, sizes()[2]).is_ok() { return Ok(Some(u)); }
         }
     }
     Ok(None)
+}
+
+/// The icon of an app: a small PNG with transparency, as Android writes it.
+pub fn icon(b: &[u8]) -> Option<Pixels> {
+    if b.is_empty() { return None; }
+    let mut r = png::Decoder::new(std::io::Cursor::new(b)).read_info().ok()?;
+    let (w, h) = (r.info().width, r.info().height);
+    if w > 256 || h > 256 || r.output_color_type() != (png::ColorType::Rgba, png::BitDepth::Eight) { return None; }
+    let mut p = Pixels::new(w, h);
+    (r.output_buffer_size()? == p.as_bytes().len()).then_some(())?;
+    r.next_frame(p.make_mut_bytes()).ok()?;
+    Some(p)
 }
 
 #[cfg(test)]

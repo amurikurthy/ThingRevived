@@ -52,7 +52,6 @@ pub fn set_time(ms: i64) {
     if unsafe { libc::clock_settime(libc::CLOCK_REALTIME, &t) } != 0 { eprintln!("clock: {}", std::io::Error::last_os_error()); }
 }
 pub fn restart() { let _ = Command::new("systemctl").arg("reboot").spawn(); }
-pub fn power_off() { let _ = Command::new("systemctl").arg("poweroff").spawn(); }
 
 #[cfg(test)]
 mod tests {

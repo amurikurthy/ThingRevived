@@ -3,9 +3,9 @@
 
   check_ids.py                every file git tracks or has staged
   check_ids.py --history      every version of every file ever committed
-  check_ids.py --zip FILE     a flashable ZIP: its Client ID must be blank
-  check_ids.py --release FILE a ZIP about to be published: also refuses personal builds and
-                              files that are not ours to publish
+  check_ids.py --zip FILE     a flashable ZIP: no Client ID may be in it
+  check_ids.py --release FILE a ZIP about to be published: also refuses files that are not
+                              ours to publish
 
 Prints where the problem is, never the value. Exit status 1 stops the commit, push or build.
 """
@@ -53,10 +53,6 @@ def history():
 def archive(path, release):
     bad = []
     with zipfile.ZipFile(path) as z:
-        cfg = z.read("config.img")
-        m = re.search(rb"client_id=(.{32})\n", cfg, re.S)
-        if not m: bad.append("config.img: the place for the Client ID is missing")
-        elif m.group(1).strip(): bad.append("config.img: holds a Client ID, so this is a personal build")
         for n in z.namelist():
             with z.open(n) as f:
                 tail = b""

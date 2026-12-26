@@ -3,7 +3,8 @@
 //! layout and state, never speed.
 use crate::bt::{avrcp, BtEvent};
 use crate::input::Input;
-use crate::{app, App, MainWindow, Page, Sheet};
+use crate::touch::Finger;
+use crate::{app, models, App, MainWindow, Page, Sheet};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{EventLoopProxy, Platform, PointerEventButton, WindowAdapter, WindowEvent};
 use slint::{ComponentHandle, Global, LogicalPosition, Model, Rgb8Pixel};
@@ -11,9 +12,9 @@ use std::rc::Rc;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::{Duration, Instant};
 
-type Event = Box<dyn FnOnce() + Send>;
+pub type Event = Box<dyn FnOnce() + Send>;
 struct Headless { window: Rc<MinimalSoftwareWindow>, start: Instant, tx: Sender<Event> }
-struct Proxy(std::sync::Mutex<Sender<Event>>);
+pub struct Proxy(pub std::sync::Mutex<Sender<Event>>);
 impl EventLoopProxy for Proxy {
     fn quit_event_loop(&self) -> Result<(), slint::EventLoopError> { Ok(()) }
     fn invoke_from_event_loop(&self, e: Event) -> Result<(), slint::EventLoopError> { self.0.lock().unwrap().send(e).map_err(|_| slint::EventLoopError::EventLoopTerminated) }
@@ -67,14 +68,52 @@ impl Rig {
     fn drag(&self, from: (f32, f32), to: (f32, f32)) {
         let at = |k: f32| LogicalPosition::new(from.0 + (to.0 - from.0) * k, from.1 + (to.1 - from.1) * k);
         let w = self.app.window();
+        let mut f = Finger::down(at(0.0));
         w.dispatch_event(WindowEvent::PointerMoved { position: at(0.0) });
         w.dispatch_event(WindowEvent::PointerPressed { position: at(0.0), button: PointerEventButton::Left });
-        for i in 1..=8 { w.dispatch_event(WindowEvent::PointerMoved { position: at(i as f32 / 8.0) }); self.run(16); }
-        w.dispatch_event(WindowEvent::PointerReleased { position: at(1.0), button: PointerEventButton::Left });
+        for i in 1..=8 { w.dispatch_event(WindowEvent::PointerMoved { position: f.moved(at(i as f32 / 8.0)) }); self.run(16); }
+        w.dispatch_event(WindowEvent::PointerReleased { position: f.moved(at(1.0)), button: PointerEventButton::Left });
         self.run(400);
     }
+    /// The middle of a part of the player, or of a key.
+    fn at(&self, what: &str) -> (f32, f32) {
+        let ((w, h), cover, knob) = (models::window(), models::cover(), models::KNOB / models::scale());
+        let (cx, cw) = (cover + 36.0, w - cover - 36.0 - knob);
+        let gap = (cw + 10.0 - 266.0) / 4.0;
+        let from = |x: f32| (cx - 10.0 + x, cover + 6.0);
+        match what {
+            "shuffle" => from(24.0), "prev" => from(72.0 + gap), "play" => from(133.0 + 2.0 * gap), "next" => from(194.0 + 3.0 * gap), "repeat" => from(242.0 + 4.0 * gap),
+            "bar" => (cx + cw / 2.0, cover - 63.0),
+            "like" => (36.0, h - 36.0), "lyrics" => (96.0, h - 36.0), "queue" => (156.0, h - 36.0),
+            key => {
+                let high = (h - models::BELOW / models::scale()).min(216.0);
+                let caps = self.a().get_keys();
+                let c = (0..caps.row_count()).filter_map(|i| caps.row_data(i)).find(|c| c.label == key || (!c.kind.is_empty() && c.kind == key)).unwrap_or_else(|| panic!("no key {key}"));
+                (8.0 + (c.x + c.w / 2.0) * (w - 32.0) / 10.0, h - high + 6.0 + (c.row as f32 + 0.5) * (high - 10.0) / 4.0)
+            }
+        }
+    }
+    fn touch(&self, what: &str) { let (x, y) = self.at(what); self.tap(x, y); }
     fn input(&self, i: Input) { app::ui(move |s| s.input(i)); self.run(80); }
     fn bt(&self, e: BtEvent) { app::ui(move |s| s.sim(e)); self.run(40); }
+}
+
+/// A paired phone, whose app connects.
+pub fn phone_link() {
+    app::ui(|s| s.sim(BtEvent::Phone(Some("My phone".into()))));
+    let (tx, rx) = channel();
+    std::thread::spawn(move || for e in rx { app::ui(move |s| s.sim(e)); });
+    crate::bt::app_over_tcp(std::env::var("THINGREVIVED_PHONE").unwrap(), tx);
+}
+/// A song is on, and there is a town for the weather.
+#[cfg(feature = "bench")]
+pub fn ready(_: &MainWindow) {
+    app::ui(|s| {
+        s.sim(BtEvent::MediaLink(true));
+        s.sim(BtEvent::Media(avrcp::Event::Song(avrcp::Song { title: "Paper Lanterns".into(), artist: "Ada Fenn".into(), album: "Field Days".into(), duration_ms: 214_000, art_handle: String::new() })));
+        s.sim(BtEvent::Media(avrcp::Event::Position(41_000, 214_000, true)));
+        s.live_in(crate::settings::Place { name: "Lakeside, Ohio".into(), lat: 41.5, lon: -82.7 });
+    });
 }
 
 /// Has the phone do or say something.
@@ -86,25 +125,13 @@ fn phone(v: serde_json::Value) -> String {
 
 fn press(r: &Rig) { r.input(Input::Press(true)); r.input(Input::Press(false)); }
 
-fn agree(url: &str) -> bool {
-    // the phone: follow the QR page to the stand-in for Spotify, and back
-    let mut url = url.to_string();
-    for _ in 0..4 {
-        let a: ureq::Agent = ureq::Agent::config_builder().max_redirects(0).max_redirects_will_error(false).http_status_as_error(false).build().into();
-        let Ok(mut r) = a.get(&url).call() else { return false };
-        if let Some(l) = r.headers().get("location").and_then(|l| l.to_str().ok()) { url = l.into(); continue; }
-        let linked = r.body_mut().read_to_string().is_ok_and(|b| b.contains("You're linked"));
-        // the page's script does this in a real phone
-        let zone = format!("{}/tz?z=America%2FNew_York", url.split("/cb").next().unwrap());
-        return linked && a.get(&zone).call().is_ok_and(|r| r.status() == 204);
-    }
-    false
-}
+/// The stand-in services: how fast they are, and what they get wrong.
+fn mock(what: &str) { let a: ureq::Agent = ureq::Agent::config_builder().build().into(); let _ = a.get(format!("{}/{what}", std::env::var("THINGREVIVED_MOCK").unwrap())).call(); }
 
 pub fn run() {
     let (tx, rx) = channel();
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
-    window.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: crate::SCALE });
+    window.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: models::scale() });
     window.set_size(slint::PhysicalSize::new(800, 480));
     slint::platform::set_platform(Box::new(Headless { window: window.clone(), start: Instant::now(), tx })).unwrap();
     let w = MainWindow::new().unwrap();
@@ -115,7 +142,7 @@ pub fn run() {
     let mut r = Rig { window, rx, out, app: w, n: 0, failed: 0 };
 
     // first start, over a link as thin and unreliable as Bluetooth can be
-    let link = |rate: u32, loss: f32| { let _ = crate::net::get_bytes_within(&format!("{}/slow?rate={rate}&loss={loss}", std::env::var("THINGREVIVED_API").unwrap().trim_end_matches("/api")), 100, 20); };
+    let link = |rate: u32, loss: f32| mock(&format!("slow?rate={rate}&loss={loss}"));
     link(120_000, 0.3);
     r.bt(BtEvent::Phone(None));
     r.shot("pair");
@@ -123,30 +150,13 @@ pub fn run() {
     r.shot("pair-code");
     r.bt(BtEvent::PairingOver);
     r.bt(BtEvent::Phone(Some("My phone".into())));
-    // with THINGREVIVED_PHONE the whole test runs through the phone app's own code, and never has a tether
-    let app = std::env::var("THINGREVIVED_PHONE").ok();
-    if let Some(at) = &app {
-        r.check("after pairing it asks for the phone app", |a| a.get_step() == crate::SetupStep::Connecting && a.get_setup_note().contains("Open the ThingRevived app"));
-        r.shot("open-app");
-        let (tx, rx) = channel();
-        std::thread::spawn(move || for e in rx { app::ui(move |s| s.sim(e)); });
-        crate::bt::app_over_tcp(at.clone(), tx);
-        r.check("the app connects, and linking happens on the phone", |a| a.get_step() == crate::SetupStep::Link && a.get_setup_url().is_empty() && a.get_app_on());
-        r.shot("link-on-phone");
-        r.check("agreeing on the phone finishes the setup", |a| a.get_linked() && a.get_page() == Page::Home);
-        r.check("the phone's battery and time zone arrive", |a| a.get_phone_battery() == 80 && !a.get_clock().is_empty());
-    } else {
-        r.bt(BtEvent::TetherNote("Turn on Bluetooth tethering on your phone".into()));
-        r.shot("connecting");
-        r.bt(BtEvent::Tether(true));
-        r.check("link screen comes right after pairing", |a| a.get_step() == crate::SetupStep::Link && a.get_page() == Page::Setup);
-        r.shot("link-spotify");
-        let url = format!("http://{}/", r.a().get_setup_url());
-        let phone = std::thread::spawn(move || agree(&url));
-        r.check("scanning the code links the account", |a| a.get_linked() && a.get_page() == Page::Home);
-        r.run(300);
-        if !phone.join().unwrap_or(false) { println!("FAILED  the phone page says it is linked"); r.failed += 1; } else { println!("ok      the phone page says it is linked"); }
-    }
+    r.check("after pairing it waits for the phone app", |a| a.get_step() == crate::SetupStep::Connecting && a.get_setup_note().contains("ThingRevived app"));
+    r.shot("open-app");
+    phone_link();
+    r.check("the app connects, and linking happens on the phone", |a| a.get_step() == crate::SetupStep::Link && a.get_app_on());
+    r.shot("link-on-phone");
+    r.check("agreeing on the phone finishes the setup", |a| a.get_linked() && a.get_page() == Page::Home);
+    r.check("the phone's battery and time zone arrive", |a| a.get_phone_battery() == 80 && !a.get_clock().is_empty());
 
     // home, weather
     let song = avrcp::Song { title: "Paper Lanterns".into(), artist: "Ada Fenn".into(), album: "Field Days".into(), duration_ms: 214_000, art_handle: String::new() };
@@ -174,20 +184,20 @@ pub fn run() {
     r.a().set_player_open(true);
     r.run(500);
     r.shot("player");
-    r.tap(418.0, 246.0);
+    r.touch("play");
     r.check("pause answers at once", |a| !a.get_playing());
     r.run(1800);
     r.check("Spotify agrees it is paused", |a| !a.get_playing());
-    r.tap(418.0, 246.0);
+    r.touch("play");
     r.check("play answers at once", |a| a.get_playing());
-    r.tap(292.0, 246.0);
+    r.touch("shuffle");
     r.check("shuffle", |a| a.get_shuffle());
-    r.tap(544.0, 246.0);
+    r.touch("repeat");
     r.check("repeat all", |a| a.get_repeat() == "context");
-    r.tap(544.0, 246.0);
+    r.touch("repeat");
     r.check("repeat one", |a| a.get_repeat() == "track");
     let liked = r.a().get_liked();
-    r.tap(36.0, 334.0);
+    r.touch("like");
     r.check("like", move |a| a.get_liked() != liked);
     r.run(1600);
     r.check("choices survive the next update", |a| a.get_shuffle() && a.get_repeat() == "track");
@@ -195,7 +205,7 @@ pub fn run() {
     r.input(Input::Knob(2));
     r.check("the knob changes volume", |a| a.get_volume_shown() && a.get_volume() == 48);
     r.shot("volume");
-    r.tap(423.0, 178.0);
+    r.touch("bar");
     r.check("seek", |a| a.get_progress() > 0.45 && a.get_progress() < 0.56);
 
     // the knob reaches every button of the player
@@ -212,20 +222,13 @@ pub fn run() {
     r.input(Input::Back); r.a().set_knob_mode(false); r.run(400);
 
     // lyrics
-    r.tap(96.0, 334.0);
+    r.touch("lyrics");
     r.check("lyrics are synced", |a| a.get_lyrics_open() && a.get_lyrics_synced() && a.get_line_count() == 14);
     r.bt(BtEvent::Media(avrcp::Event::Position(44_000, 214_000, true)));
     r.check("the right line is lit", |a| a.get_line() == 5 || a.get_line() == 6);
     r.shot("lyrics");
-    r.a().set_sync_mode(true);
-    for _ in 0..4 { r.input(Input::Knob(1)); }
-    r.check("the knob nudges lyrics", |a| a.get_sync_label() == "0.4 s earlier");
-    r.shot("lyrics-sync");
-    press(&r);
-    r.check("a press keeps the timing", |a| !a.get_sync_mode() && a.get_sync_label() == "0.4 s earlier");
-
     // other songs, with a lyrics service that is slow, then broken, then back
-    let words = |wait: f32, fail: u32| { let _ = crate::net::get_bytes_within(&format!("{}/words?wait={wait}&fail={fail}", std::env::var("THINGREVIVED_API").unwrap().trim_end_matches("/api")), 100, 20); };
+    let words = |wait: f32, fail: u32| mock(&format!("words?wait={wait}&fail={fail}"));
     let next = |r: &Rig, title: &str, artist: &str, ms: u32| { r.bt(BtEvent::Media(avrcp::Event::Song(avrcp::Song { title: title.into(), artist: artist.into(), album: String::new(), duration_ms: ms, art_handle: String::new() }))); };
     let empty = |a: &App| a.get_line_count() == 0 && a.get_lines().row_count() == 0;
     words(2.0, 0);
@@ -250,7 +253,7 @@ pub fn run() {
 
     // queue and devices
     r.run(400);
-    r.tap(156.0, 334.0);
+    r.touch("queue");
     r.check("queue", |a| a.get_sheet() == Sheet::Queue && a.get_queue_count() > 5);
     r.run(600);
     r.shot("queue");
@@ -271,12 +274,8 @@ pub fn run() {
     r.check("playlists", |a| a.get_grid_count() == 50);
     r.run(1200);
     r.shot("library");
-    // a scroll must only fill the row that comes in, or every cover is copied again
-    r.a().set_test_scroll(true);
-    r.run(4600);
-    r.shot("library-end");
-    r.a().set_test_scroll(false);
-    r.run(200);
+    for _ in 0..5 { r.drag((300.0, 300.0), (300.0, 90.0)); }
+    r.shot("library-scrolled");
     r.a().invoke_near_end();
     r.check("more playlists load on scroll", |a| a.get_grid_count() == 63);
     r.a().invoke_pick_tab(1);
@@ -339,10 +338,14 @@ pub fn run() {
     r.input(Input::Knob(18));
     r.shot("keyboard-knob");
     press(&r);
-    r.check("the knob types", |a| a.get_query() == "l");
-    r.tap(6.0 + 8.5 * 56.4, 202.0 + 25.0);
-    r.tap(6.0 + 1.5 * 56.4, 202.0 + 25.0);
-    r.check("and so does a finger", |a| a.get_query() == "low");
+    r.check("the knob types, with a capital first", |a| a.get_query() == "L");
+    r.touch("o");
+    // a finger that comes down beside a key and slides onto it
+    let ((ex, ey), (wx, wy)) = (r.at("e"), r.at("w"));
+    r.drag((ex, ey), (wx + 8.0, wy + 6.0));
+    r.check("and so does a finger, also one that slides", |a| a.get_query() == "Low" && a.get_key_down() == -1);
+    r.touch("space"); r.touch("space"); r.touch("back");
+    r.check("space and delete", |a| a.get_query() == "Low");
     r.check("search", |a| a.get_result_count() > 4 && !a.get_searching());
     r.run(700);
     r.shot("search");
@@ -351,6 +354,24 @@ pub fn run() {
     r.shot("search-results");
     r.tap(300.0, 54.0);
     r.check("a tap in the field brings it back", |a| a.get_keyboard());
+    r.run(400);
+    r.touch("symbols"); r.touch("7");
+    r.check("digits", |a| a.get_query() == "Low7");
+    let (x, y) = r.at("back");
+    let w = r.app.window();
+    w.dispatch_event(WindowEvent::PointerPressed { position: LogicalPosition::new(x, y), button: PointerEventButton::Left });
+    r.run(900);
+    w.dispatch_event(WindowEvent::PointerReleased { position: LogicalPosition::new(x, y), button: PointerEventButton::Left });
+    r.check("holding delete clears the field", |a| a.get_query().is_empty());
+    // the keyboard belongs to Search: whatever leaves it takes the keyboard along
+    r.a().invoke_go(Page::Home);
+    r.check("leaving Search takes the keyboard away", |a| !a.get_keyboard());
+    r.a().invoke_go(Page::Search);
+    r.run(300);
+    app::ui(|s| s.idle(61)); r.run(1500);
+    r.check("so does the player that opens by itself", |a| !a.get_keyboard() && a.get_player_open());
+    r.input(Input::Back);
+    r.check("and back is not stuck behind it", |a| !a.get_player_open() && !a.get_keyboard());
 
     // buttons
     r.input(Input::Preset(1, false));
@@ -361,48 +382,34 @@ pub fn run() {
     r.shot("preset");
 
     // settings
+    let row = |a: &App, k: &str| (0..a.get_settings().row_count()).find(|i| a.get_settings().row_data(*i).is_some_and(|r| r.key == k)).unwrap() as i32;
+    let value = |a: &App, k: &str| a.get_settings().row_data(row(a, k) as usize).unwrap().value.to_string();
     r.a().invoke_go(Page::Settings);
     r.shot("settings");
-    r.input(Input::Knob(4));
+    r.input(Input::Knob(3));
     press(&r);
-    r.check("a press takes hold of a value", |a| a.get_setting_sel() == 4 && a.get_setting_edit());
+    r.check("a press takes hold of a value", |a| a.get_setting_sel() == row(a, "lyrics") && a.get_setting_edit());
     r.input(Input::Knob(2));
-    r.check("turning changes it", |a| a.get_setting_sel() == 4 && a.get_settings().row_data(4).unwrap().value == "0.2 s earlier");
+    r.check("turning changes it", |a| value(a, "lyrics") == "0.2 s earlier");
     r.shot("settings-knob");
     r.input(Input::Knob(-2));
     press(&r);
     r.input(Input::Knob(1));
-    r.check("and a press lets go", |a| a.get_setting_sel() == 5 && !a.get_setting_edit());
-    for _ in 0..3 { r.a().invoke_pick_setting(4, 1); }
-    r.check("lyric timing for every song", |a| slint::Model::row_data(&a.get_settings(), 4).unwrap().value == "0.3 s earlier");
-    r.a().invoke_pick_setting(5, 0);
-    r.a().invoke_key("l".into());
+    r.check("and a press lets go", |a| a.get_setting_sel() == row(a, "lyrics") + 1 && !a.get_setting_edit());
+    for _ in 0..3 { r.a().invoke_pick_setting(row(&r.a(), "lyrics"), 1); }
+    r.check("lyric timing for every song", |a| value(a, "lyrics") == "0.3 s earlier");
+    r.check("what is for repairs is not in the list", |a| (0..a.get_settings().row_count()).all(|i| a.get_settings().row_data(i).unwrap().key != "ssh"));
+    r.a().invoke_about_held();
+    r.check("until About is held", |a| a.get_settings().row_data(row(a, "ssh") as usize).is_some());
+    r.a().invoke_about_held();
+    r.a().invoke_pick_setting(row(&r.a(), "town"), 0);
+    r.run(400);
+    r.touch("L");
     r.check("towns are found", |a| a.get_result_count() == 2);
     r.a().invoke_open_card("place:0".into());
     r.check("weather", |a| a.get_temp() == "31°" && slint::Model::row_count(&a.get_days()) == 5 && slint::Model::row_count(&a.get_hours()) == 8);
-
-    // weather and radar
     r.a().invoke_go(Page::Weather);
     r.shot("weather");
-    r.input(Input::Knob(1));
-    r.shot("weather-hours");
-    r.input(Input::Knob(1));
-    r.shot("weather-days");
-    r.input(Input::Knob(1));
-    r.check("the radar opens, newest picture first", |a| a.get_weather_tab() == 1 && a.get_has_map() && a.get_has_radar() && a.get_radar_count() == 13);
-    r.run(1500);
-    r.input(Input::Knob(-20));
-    r.check("the knob goes back in time and stops it", |a| a.get_radar_index() == 0 && !a.get_radar_playing());
-    r.input(Input::Knob(12));
-    r.shot("radar");
-    r.tap(60.0 + 510.0 - 30.0, 26.0 + 28.0);
-    r.check("it zooms in", |a| a.get_has_map() && a.get_has_radar() && a.get_radar_count() == 13);
-    r.input(Input::Knob(-1));
-    press(&r);
-    r.check("a press plays it", |a| a.get_radar_playing());
-    r.run(1200);
-    r.input(Input::Back);
-    r.check("back returns to the forecast", |a| a.get_page() == Page::Weather && a.get_weather_tab() == 0);
 
     // quick settings
     r.bt(BtEvent::Status(true, Some(80)));
@@ -427,22 +434,58 @@ pub fn run() {
     r.shot("clock");
     r.input(Input::Back);
 
-    // a preset button that opens a page, and another color
-    let row = |a: &App, k: &str| (0..a.get_settings().row_count()).find(|i| a.get_settings().row_data(*i).is_some_and(|r| r.key == k)).unwrap() as i32;
+    // a preset button that opens a page
     r.a().invoke_go(Page::Settings);
     r.a().invoke_pick_setting(row(&r.a(), "button2"), 4);
-    r.a().invoke_pick_setting(row(&r.a(), "accent"), 2);
-    r.check("a button can open a page", |a| a.get_settings().row_data(row(a, "button2") as usize).unwrap().value == "Weather");
+    r.check("a button can open a page", |a| value(a, "button2") == "Weather");
     r.a().set_setting_sel(row(&r.a(), "button2")); r.a().set_knob_mode(true);
     r.shot("settings-buttons");
     r.input(Input::Preset(2, true)); r.input(Input::Preset(2, false));
     r.check("and does", |a| a.get_page() == Page::Weather);
-    r.shot("weather-blue");
-    r.a().invoke_go(Page::Settings);
-    r.a().invoke_pick_setting(row(&r.a(), "accent"), -2);
-    r.a().invoke_go(Page::Home);
+    r.a().set_knob_mode(false);
 
-    if app.is_some() {
+    // swipes: a shelf goes sideways and the page up and down, whatever the thumb does besides
+    r.a().invoke_go(Page::Home);
+    r.run(400);
+    let below = models::BELOW / models::scale();
+    let (x, y) = app::seen();
+    r.drag((420.0, 150.0), (220.0, 100.0));
+    r.check("a slanted swipe sideways moves the shelf and not the page", |_| { let n = app::seen(); n.0 > x && n.1 == y });
+    for _ in 0..2 { r.drag((300.0, below + 90.0), (240.0, below - 120.0)); }
+    r.check("a slanted swipe up moves the page", |_| app::seen().1 > y);
+
+    // every size, with everything on its screen
+    for (i, (name, k)) in models::SCALES.iter().enumerate() {
+        r.a().invoke_go(Page::Settings);
+        let at = row(&r.a(), "size");
+        for _ in 0..4 { r.a().invoke_pick_setting(at, -1); }
+        for _ in 0..i { r.a().invoke_pick_setting(at, 1); }
+        r.check(&format!("size {name}"), |a| value(a, "size") == *name && models::scale() == *k);
+        let name = name.replace(' ', "-").to_lowercase();
+        r.shot(&format!("{name}-settings"));
+        r.a().invoke_go(Page::Home); r.run(900); r.shot(&format!("{name}-home"));
+        r.a().invoke_go(Page::Library); r.run(900); r.shot(&format!("{name}-library"));
+        r.a().invoke_go(Page::Weather); r.shot(&format!("{name}-weather"));
+        r.a().invoke_go(Page::Search); r.run(400);
+        r.touch("L"); r.touch("o"); r.touch("w");
+        r.check("typing at this size", |a| a.get_query() == "Low");
+        r.run(900); r.shot(&format!("{name}-search"));
+        r.a().invoke_clear_query();
+        r.a().set_player_open(true); r.run(900);
+        let on = r.a().get_playing();
+        r.touch("play");
+        r.check("and the player's buttons", move |a| a.get_playing() != on);
+        r.touch("play");
+        r.shot(&format!("{name}-player"));
+        r.touch("lyrics"); r.run(600);
+        r.check("and its lyrics", |a| a.get_lyrics_open());
+        r.input(Input::Back); r.input(Input::Back);
+        r.drag((300.0, 10.0), (300.0, 200.0)); r.shot(&format!("{name}-quick")); r.input(Input::Back);
+    }
+    r.a().invoke_go(Page::Settings);
+    r.a().invoke_pick_setting(row(&r.a(), "size"), -1);
+
+    {
         use serde_json::json;
         // pop-ups, over whatever is on
         r.a().set_player_open(true);
@@ -490,32 +533,30 @@ pub fn run() {
 
     // the limited, unlinked mode
     r.a().invoke_go(Page::Settings);
+    r.a().set_knob_mode(false);
     r.a().invoke_pick_setting(0, 0);
     r.check("unlinking asks first", |a| a.get_linked() && slint::Model::row_data(&a.get_settings(), 0).unwrap().value == "Press again to confirm");
     r.a().invoke_pick_setting(0, 0);
     r.check("then unlinks", |a| !a.get_linked());
-    if app.is_some() {
-        // any player on the phone, told by the app
-        let glass = |on: bool, at: u32| { phone(serde_json::json!({"set": {"title": "Glasshouse"}})); phone(serde_json::json!({"news": "playing", "app": "YouTube Music", "title": "Glasshouse", "artist": "Rook & Wren", "album": "Night Bus", "at": at, "length": 187000, "on": on, "seek": true})); };
-        glass(true, 60_000);
-        r.check("another player shows by name", |a| a.get_device_name() == "YouTube Music" && a.get_seekable());
-        r.a().set_player_open(true);
-        r.run(400);
-        r.tap(418.0, 246.0);
-        r.check("and can be paused", |a| !a.get_playing() && phone(serde_json::json!({"set": {}})).contains(r#""do":"pause""#));
-        r.tap(423.0, 178.0);
-        r.check("and moved along", |a| a.get_progress() > 0.45 && phone(serde_json::json!({"set": {}})).contains(r#""do":"seek""#));
-        glass(true, 60_000);
-    } else {
-        r.bt(BtEvent::Media(avrcp::Event::Song(avrcp::Song { title: "Glasshouse".into(), artist: "Rook & Wren".into(), album: "Night Bus".into(), duration_ms: 187_000, art_handle: String::new() })));
-        r.bt(BtEvent::Media(avrcp::Event::Position(60_000, 187_000, true)));
-    }
-    r.check("Bluetooth alone still shows the song", |a| a.get_title() == "Glasshouse" && a.get_playing());
+    // any player on the phone, told by the app
+    let glass = |on: bool, at: u32| { phone(serde_json::json!({"set": {"title": "Glasshouse"}})); phone(serde_json::json!({"news": "playing", "app": "YouTube Music", "title": "Glasshouse", "artist": "Rook & Wren", "album": "Night Bus", "at": at, "length": 187000, "on": on, "seek": true, "liked": false, "shuffle": false, "repeat": "off"})); };
+    glass(true, 60_000);
+    r.check("another player shows by name", |a| a.get_device_name() == "YouTube Music" && a.get_seekable());
+    r.a().set_player_open(true);
+    r.run(400);
+    r.touch("play");
+    r.check("and can be paused", |a| !a.get_playing() && phone(serde_json::json!({"set": {}})).contains(r#""do":"pause""#));
+    r.touch("bar");
+    r.check("and moved along", |a| a.get_progress() > 0.45 && phone(serde_json::json!({"set": {}})).contains(r#""do":"seek""#));
+    r.touch("shuffle"); r.touch("like");
+    r.check("and shuffled and liked, with nothing linked", |a| a.get_shuffle() && a.get_liked() && { let l = phone(serde_json::json!({"set": {}})); l.contains(r#""do":"shuffle""#) && l.contains(r#""do":"like""#) });
+    glass(true, 60_000);
+    r.check("without a link the song still shows", |a| a.get_title() == "Glasshouse" && a.get_playing());
     r.check("and finds its cover", |a| a.get_has_cover());
     r.a().invoke_go(Page::Home);
-    r.shot("bluetooth-only-home");
+    r.shot("unlinked-home");
     r.a().set_player_open(true);
-    r.shot("bluetooth-only-player");
+    r.shot("unlinked-player");
     println!("{} pictures, {} failed", r.n, r.failed);
     std::process::exit(if r.failed == 0 { 0 } else { 1 });
 }

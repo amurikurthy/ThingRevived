@@ -17,7 +17,7 @@ import android.widget.TextView;
 
 /** The few shapes that the app's two screens are made of. */
 final class Look {
-    static final int TEXT = 0xFFF3F5F4, DIM = 0xFFA9B2AE, CARD = 0xFF171A19, WARM = 0xFFFFB454, DARK = 0xFF0B0D0C, LINE = 0xFF2B302E, GOOD = 0xFF7FD6A4;
+    static final int TEXT = 0xFFFFFFFF, DIM = 0xFFA7A7A7, CARD = 0xFF181818, GREEN = 0xFF1ED760, WARM = 0xFFF3727F, DARK = 0xFF0B0B0B, LINE = 0xFF2A2A2A, GOOD = 0xFF1ED760;
     private final Activity a;
     Look(Activity a) { this.a = a; }
 
@@ -54,7 +54,7 @@ final class Look {
         Button b = new Button(a);
         b.setText(s); b.setAllCaps(false); b.setTextSize(16); b.setTextColor(first ? DARK : TEXT); b.setStateListAnimator(null); b.setMinHeight(dp(48)); b.setMinimumHeight(dp(48)); b.setMinWidth(0); b.setMinimumWidth(0);
         b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        GradientDrawable d = round(first ? WARM : LINE, 24);
+        GradientDrawable d = round(first ? GREEN : LINE, 24);
         b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), d, null));
         b.setPadding(dp(20), 0, dp(20), 0);
         b.setOnClickListener(v -> then.run());

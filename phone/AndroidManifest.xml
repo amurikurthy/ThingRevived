@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="thing.revived" android:versionCode="3" android:versionName="0.2.1">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="thing.revived" android:versionCode="4" android:versionName="0.3.0">
   <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="36"/>
 
   <!-- asked on first use -->
@@ -15,6 +15,7 @@
   <uses-permission android:name="android.permission.REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE"/>  <!-- wake up when the Car Thing does -->
   <uses-permission android:name="android.permission.REQUEST_COMPANION_START_FOREGROUND_SERVICES_FROM_BACKGROUND"/>
   <uses-permission android:name="android.permission.REQUEST_COMPANION_RUN_IN_BACKGROUND"/>
+  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>  <!-- update itself; Android asks each time -->
   <!-- Notification access, for the player, pop-ups and calls, is not a permission but a switch in Settings. -->
 
   <uses-feature android:name="android.hardware.bluetooth" android:required="true"/>
@@ -34,6 +35,7 @@
       <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="thingrevived" android:host="linked"/></intent-filter>
     </activity>
     <activity android:name=".AppsActivity" android:exported="false"/>
+    <receiver android:name=".Update$Done" android:exported="false"/>
 
     <service android:name=".LinkService" android:exported="false" android:foregroundServiceType="connectedDevice"/>
     <service android:name=".Notes" android:label="ThingRevived" android:exported="true" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">

@@ -1,4 +1,4 @@
-//! What the drawing loop measured, for the on-screen readout and the frame rate test.
+//! What the drawing loop measured, for the log and src/tour.rs.
 use std::cell::RefCell;
 
 #[derive(Default)]
@@ -22,13 +22,15 @@ pub fn gpu_name(n: &str) { eprintln!("renderer: {n}"); with(|p| p.gpu = n.into()
 pub fn drawn(cpu: u64, uploads: u64) { with(|p| { p.drawn += 1; p.cpu.push(cpu); p.uploads.push(uploads); }) }
 pub fn gpu(ns: u64) { with(|p| p.gpu_ns.push(ns)) }
 /// A picture reached the panel at `at`; `press` is the first press it answers.
-pub fn shown(at: u64, period: u64, press: Option<u64>) {
+/// `missed` counts the refreshes before it that should have had one.
+pub fn shown(at: u64, period: u64, press: Option<u64>, missed: u32) {
     with(|p| {
         if let Some(i) = press { p.answers.push(at.saturating_sub(i)); }
         let g = at.saturating_sub(p.last);
         p.last = at;
-        // a longer gap means that nothing was moving
-        if g < period * 7 { p.gaps.push(g); if g > period * 3 / 2 { p.late += (g + period / 2) as u32 / period as u32 - 1; } }
+        p.late += missed;
+        // any other long gap means that nothing was moving
+        if missed > 0 || g < period * 3 / 2 { p.gaps.push(g); }
     })
 }
 
@@ -71,9 +73,9 @@ mod tests {
     fn numbers() {
         const T: u64 = 16_666_667;
         gpu_name("Mali-G31 (Panfrost)");
-        shown(1_000 * T, T, None);
+        shown(1_000 * T, T, None, 0);
         take();
-        for i in [1, 2, 4] { drawn(3_000_000, 0); drawn(5_000_000, 1_000_000); shown((1_000 + i) * T, T, (i == 2).then_some(1_001 * T)); }
+        for i in [1, 2, 4] { drawn(3_000_000, 0); drawn(5_000_000, 1_000_000); shown((1_000 + i) * T, T, (i == 2).then_some(1_001 * T), (i == 4) as u32); }
         let r = take();
         assert!((r.shown - 45.0).abs() < 0.1 && (r.drawn - 90.0).abs() < 0.1, "{r:?}");
         assert_eq!((r.late, r.software, r.uploads, r.answer.round()), (1, false, 1.0, 17.0));

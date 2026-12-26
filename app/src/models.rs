@@ -8,14 +8,34 @@ use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::rc::{Rc, Weak};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-// In pixels of the panel, exactly as large as the screens draw them.
-pub const CARD: u32 = 165;
-pub const COVER: u32 = 300;
-pub const DETAIL: u32 = 155;
-pub const SMALL: u32 = 60;
-pub const RESULT: u32 = 60;
-pub const ACROSS: usize = 3;
+/// How large everything is drawn: pixels of the panel for one unit in app/ui. Multiples of an eighth keep
+/// covers and lines on whole pixels.
+pub const SCALES: [(&str, f32); 4] = [("Small", 1.0), ("Medium", 1.125), ("Large", 1.25), ("Extra large", 1.375)];
+pub const PANEL: (f32, f32) = (800.0, 480.0);
+static SIZE: AtomicUsize = AtomicUsize::new(2);
+pub fn set_size(i: usize) { SIZE.store(i.min(SCALES.len() - 1), Ordering::Relaxed); }
+pub fn scale() -> f32 { SCALES[SIZE.load(Ordering::Relaxed)].1 }
+/// The window in units.
+pub fn window() -> (f32, f32) { (PANEL.0 / scale(), PANEL.1 / scale()) }
+fn eighth(v: f32) -> f32 { (v / 8.0).floor() * 8.0 }
+
+// Covers, in units. They are made in exactly the size that they are drawn at.
+pub const CARD: f32 = 128.0;
+pub const SMALL: f32 = 48.0;
+/// The knob covers the panel's right edge from about y 25 to y 200, up to 45 pixels deep, and a finger needs
+/// room beside it. Nothing to tap goes in this strip.
+pub const KNOB: f32 = 88.0;
+/// Below this the knob is out of the way.
+pub const BELOW: f32 = 236.0;
+/// On the player: as large as leaves room for the buttons.
+pub fn cover() -> f32 { let (w, h) = window(); eighth((h - 144.0).min(w * 0.4)) }
+/// The Library's grid: how many covers go beside each other, and how far apart.
+pub fn grid() -> (usize, f32) { let room = window().0 - 68.0 - KNOB / scale(); let n = (room / (CARD + 16.0)) as usize; (n, eighth(room / n as f32)) }
+pub fn px(units: f32) -> u32 { (units * scale()).round() as u32 }
+/// The three sizes in pixels, smallest first.
+pub fn sizes() -> [u32; 3] { [px(SMALL), px(CARD), px(cover())] }
 
 trait Redraw { fn redraw(&self, row: usize); }
 thread_local! {
@@ -67,11 +87,11 @@ fn land(id: u64, row: usize) {
 pub fn card(i: &Item, img: Option<Image>) -> Card {
     Card { uri: i.uri.as_str().into(), title: i.title.as_str().into(), sub: i.sub.as_str().into(), has_art: img.is_some(), art: img.unwrap_or_default(), round: i.kind() == "artist" }
 }
-pub fn want(i: &Item, size: u32) -> Want { Want { url: if size <= SMALL && !i.art_small.is_empty() { i.art_small.clone() } else { i.art.clone() }, size, round: i.kind() == "artist" } }
+pub fn want(i: &Item, size: f32) -> Want { Want { url: if size <= SMALL && !i.art_small.is_empty() { i.art_small.clone() } else { i.art.clone() }, size: px(size), round: i.kind() == "artist" } }
 
-pub struct Cards { id: u64, art: Art, size: u32, pub items: RefCell<Vec<Item>>, notify: ModelNotify }
+pub struct Cards { id: u64, art: Art, size: f32, pub items: RefCell<Vec<Item>>, notify: ModelNotify }
 impl Cards {
-    pub fn new(art: &Art, size: u32, items: Vec<Item>) -> Rc<Self> {
+    pub fn new(art: &Art, size: f32, items: Vec<Item>) -> Rc<Self> {
         Rc::new_cyclic(|w: &Weak<Self>| Self { id: register(w.clone()), art: art.clone(), size, items: RefCell::new(items), notify: ModelNotify::default() })
     }
 }
@@ -84,15 +104,15 @@ impl Model for Cards {
     fn as_any(&self) -> &dyn Any { self }
 }
 
-/// The library grid, three covers to a row.
-pub struct Grid { id: u64, art: Art, pub items: RefCell<Vec<Item>>, notify: ModelNotify }
+/// The library grid, a row at a time.
+pub struct Grid { id: u64, art: Art, across: usize, pub items: RefCell<Vec<Item>>, notify: ModelNotify }
 impl Grid {
     pub fn new(art: &Art, items: Vec<Item>) -> Rc<Self> {
-        Rc::new_cyclic(|w: &Weak<Self>| Self { id: register(w.clone()), art: art.clone(), items: RefCell::new(items), notify: ModelNotify::default() })
+        Rc::new_cyclic(|w: &Weak<Self>| Self { id: register(w.clone()), art: art.clone(), across: grid().0, items: RefCell::new(items), notify: ModelNotify::default() })
     }
     pub fn extend(&self, more: Vec<Item>) {
         let before = self.row_count();
-        let part = self.items.borrow().len() % ACROSS != 0;
+        let part = self.items.borrow().len() % self.across != 0;
         self.items.borrow_mut().extend(more);
         if part { self.notify.row_changed(before - 1); }
         let after = self.row_count();
@@ -102,11 +122,11 @@ impl Grid {
 impl Redraw for Grid { fn redraw(&self, r: usize) { self.notify.row_changed(r); } }
 impl Model for Grid {
     type Data = Row;
-    fn row_count(&self) -> usize { self.items.borrow().len().div_ceil(ACROSS) }
+    fn row_count(&self) -> usize { self.items.borrow().len().div_ceil(self.across) }
     fn row_data(&self, r: usize) -> Option<Row> {
         let g = self.items.borrow();
-        if r * ACROSS >= g.len() { return None; }
-        let v: Vec<Card> = g[r * ACROSS..((r + 1) * ACROSS).min(g.len())].iter().map(|i| card(i, picture(&self.art, Turn::Scrolled, self.id, r, want(i, CARD)))).collect();
+        if r * self.across >= g.len() { return None; }
+        let v: Vec<Card> = g[r * self.across..((r + 1) * self.across).min(g.len())].iter().map(|i| card(i, picture(&self.art, Turn::Scrolled, self.id, r, want(i, CARD)))).collect();
         Some(Row { cards: ModelRc::new(VecModel::from(v)) })
     }
     fn model_tracker(&self) -> &dyn ModelTracker { &self.notify }
@@ -137,7 +157,7 @@ impl Model for Songs {
     fn row_data(&self, r: usize) -> Option<Track> {
         self.items.borrow().get(r).map(|s| {
             let url = if s.art_small.is_empty() { &s.art } else { &s.art_small };
-            let img = if self.show_art { picture(&self.art, Turn::Scrolled, self.id, r, Want { url: url.clone(), size: SMALL, round: false }) } else { None };
+            let img = if self.show_art { picture(&self.art, Turn::Scrolled, self.id, r, Want { url: url.clone(), size: px(SMALL), round: false }) } else { None };
             Track {
                 uri: s.uri.as_str().into(), title: s.title.as_str().into(), artist: s.artist.as_str().into(),
                 time: if s.ms > 0 { clock(s.ms).into() } else { Default::default() },
@@ -160,12 +180,25 @@ mod tests {
     fn items(n: usize) -> Vec<Item> { (0..n).map(|i| Item { uri: format!("spotify:album:{i}"), title: i.to_string(), ..Default::default() }).collect() }
     #[test]
     fn grid_rows() {
+        sizes_fit();
         let g = Grid::new(&Art::new(), items(5));
         assert_eq!(g.row_count(), 2);
         assert_eq!(g.row_data(1).unwrap().cards.row_count(), 2);
         g.extend(items(2));
         assert_eq!((g.row_count(), g.row_data(2).unwrap().cards.row_count()), (3, 1));
         assert!(g.row_data(3).is_none());
+    }
+    /// Every size keeps covers on whole pixels and off the knob.
+    fn sizes_fit() {
+        for (i, (name, s)) in SCALES.iter().enumerate() {
+            set_size(i);
+            for u in [SMALL, CARD, cover(), grid().1] { assert_eq!((u * s).fract(), 0.0, "{name} {u}"); }
+            let (n, step) = grid();
+            assert!(n >= 3 && (68.0 + n as f32 * step) * s <= PANEL.0 - KNOB + 8.0 * s, "{name}: {n} by {step}");
+            assert!(cover() >= 200.0, "{name}: {}", cover());
+        }
+        set_size(2);
+        assert_eq!((window(), cover(), grid()), ((640.0, 384.0), 240.0, (3, 160.0)));
     }
     #[test]
     fn times() { assert_eq!((clock(61_000), clock(3_725_000)), ("1:01".into(), "1:02:05".into())); }

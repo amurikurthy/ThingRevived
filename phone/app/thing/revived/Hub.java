@@ -6,31 +6,41 @@ import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothManager;
 import android.content.BroadcastReceiver;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.content.res.AssetFileDescriptor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.media.AudioManager;
+import android.media.browse.MediaBrowser;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.os.BatteryManager;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Telephony;
 import android.util.Log;
 import android.view.KeyEvent;
 import java.io.ByteArrayOutputStream;
+import java.io.FileInputStream;
+import java.io.IOException;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.TimeZone;
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import thing.revived.core.Link;
 import thing.revived.core.Phone;
 import thing.revived.core.Questions;
+import thing.revived.core.Release;
 import thing.revived.core.Trouble;
 
 /** What the parts of the app share: the link to the Car Thing, Spotify, and what is kept. */
@@ -44,8 +54,13 @@ public final class Hub extends Application implements Phone {
     /** Whether the Car Thing and this app speak the same way. */
     volatile boolean matches = true;
     private int battery = -1;
+    /** The Car Thing's system in this app, and where it starts in the app's file. */
+    private JSONObject car;
+    private boolean lookedForCar;
     /** The screen, if it is open, to be drawn again when something changes. */
     volatile Runnable screen;
+    /** Something to tell the person the next time the screen is drawn. */
+    volatile String say;
 
     static Hub of(Context c) { return (Hub) c.getApplicationContext(); }
 
@@ -75,7 +90,8 @@ public final class Hub extends Application implements Phone {
     JSONObject status(String news) {
         try {
             return new JSONObject().put("news", news).put("protocol", Link.PROTOCOL).put("version", version()).put("time", System.currentTimeMillis()).put("zone", TimeZone.getDefault().getID())
-                .put("battery", battery).put("online", online).put("linked", questions.spotify.linked()).put("days", questions.spotify.daysLeft());
+                .put("battery", battery).put("online", online).put("linked", questions.spotify.linked()).put("days", questions.spotify.daysLeft())
+                .put("car", car());
         } catch (JSONException e) { throw new AssertionError(e); }
     }
     String version() { try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (PackageManager.NameNotFoundException e) { return ""; } }
@@ -137,7 +153,63 @@ public final class Hub extends Application implements Phone {
 
     @Override public byte[] coverNow(String title, String artist) { Notes n = Notes.now; Bitmap b = n == null ? null : n.cover(title); return b == null ? null : jpeg(square(b, 300)); }
     @Override public boolean control(String what, long ms) { Notes n = Notes.now; return n != null && n.control(SPOTIFY, what, ms); }
+    @Override public JSONArray upNext() { Notes n = Notes.now; return n == null ? new JSONArray() : n.upNext(); }
+
+    @Override public synchronized JSONObject car() {
+        if (!lookedForCar) {
+            lookedForCar = true;
+            try (java.io.InputStream in = getAssets().open("car.json")) { car = new JSONObject(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)); } catch (IOException | JSONException e) { /* this build brings none */ }
+        }
+        return car;
+    }
+    /** The file lies in the app as it is, so a piece from its middle is read straight from there. */
+    @Override public byte[] carPart(long at, int size) throws IOException {
+        try (AssetFileDescriptor f = getAssets().openFd("car.update"); FileInputStream in = f.createInputStream()) {
+            in.skipNBytes(at);
+            byte[] b = in.readNBytes(size);
+            if (b.length != size) throw new IOException("short");
+            return b;
+        }
+    }
+    /** Whether this app brings a newer system than the Car Thing says it has, and one it can take. */
+    boolean carIsBehind() {
+        JSONObject c = car(); String has = keep("car_version");
+        return c != null && has != null && Release.later(c.optString("version"), has) && c.optString("layout").equals(keep("car_layout"));
+    }
     @Override public void call(String key, String what) throws Trouble { Notes n = Notes.now; if (n == null || !n.call(key, what)) throw new Trouble("refused"); }
+
+    /**
+     * The Car Thing has come. If no player is there yet, Spotify is woken, so that its last song, the cover
+     * and the lyrics show up without anyone touching the phone. Its service is tried first, which shows
+     * nothing on the phone; the app itself opens only if that brought no player.
+     */
+    void getSpotifyReady() {
+        if (!flag("wake_spotify", true) || !installed(SPOTIFY) || System.currentTimeMillis() - woken < 10 * 60_000) return;
+        Handler h = new Handler(Looper.getMainLooper());
+        h.postDelayed(() -> {
+            Notes n = Notes.now;
+            if (link == null || n == null || n.has(SPOTIFY) || n.anythingPlays()) return;
+            woken = System.currentTimeMillis();
+            Runnable let = bindSpotify();
+            h.postDelayed(() -> { Notes x = Notes.now; if (link != null && x != null && !x.has(SPOTIFY) && !x.anythingPlays()) wakeSpotify(true); }, 5000);
+            h.postDelayed(let, 60_000);
+        }, 1500);
+    }
+    private volatile long woken;
+    /** Starts Spotify's own service for media controllers, as a car or a watch does. Gives back how to let go. */
+    private Runnable bindSpotify() {
+        for (ResolveInfo i : getPackageManager().queryIntentServices(new Intent("android.media.browse.MediaBrowserService").setPackage(SPOTIFY), 0)) {
+            MediaBrowser[] b = new MediaBrowser[1];
+            b[0] = new MediaBrowser(this, new ComponentName(i.serviceInfo.packageName, i.serviceInfo.name), new MediaBrowser.ConnectionCallback() {
+                // Spotify lets only apps it knows look around in it. Being asked is enough to wake it.
+                @Override public void onConnectionFailed() { Log.i("ThingRevived", "Spotify's service is awake"); }
+            }, null);
+            try { b[0].connect(); } catch (RuntimeException e) { continue; }
+            return () -> { try { b[0].disconnect(); } catch (RuntimeException e) { /* it was never there */ } };
+        }
+        return () -> { };
+    }
+    boolean installed(String p) { try { getPackageManager().getPackageInfo(p, 0); return true; } catch (PackageManager.NameNotFoundException e) { return false; } }
 
     @Override public void wakeSpotify(boolean open) {
         try {

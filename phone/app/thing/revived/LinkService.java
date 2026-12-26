@@ -106,13 +106,15 @@ public final class LinkService extends Service {
                 if (h.questions.spotify.clientId().isEmpty()) h.questions.spotify.setClientId(n.optString("client_id"));
                 h.matches = n.optInt("protocol") == Link.PROTOCOL;
                 h.keep("car_version", n.optString("version"));
+                h.keep("car_layout", n.optString("layout"));
                 h.tell(h.status("hello"));
                 Notes notes = Notes.now;
                 if (notes != null) notes.tellAll();
+                h.getSpotifyReady();
                 h.changed();
                 break;
             case "unlink": h.questions.spotify.unlink(); break;
-            case "player": { Notes p = Notes.now; if (p != null) p.control(null, n.optString("do"), n.optLong("ms")); break; }
+            case "player": { Notes p = Notes.now; if (p != null) p.player(n); break; }
             case "link": if (!h.questions.spotify.linked()) invite(); break;
             default: break;
         }

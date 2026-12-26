@@ -1,29 +1,57 @@
 #!/bin/sh
 # Makes and checks the partition that holds settings. Runs before anything is mounted on /var.
 # Adapted from superbird-provision, -fsck and -factory-reset in yocto-superbird (MIT).
+#
+#   env   boot_a   root_a   boot_b   root_b   data
+#
+# The image brings the first three and names all but the last. An update goes to b while a runs, and the
+# next one to a.
 set -u
 ROOT=$(readlink -f /dev/disk/by-partlabel/root_a) || exit 1
 DISK=/dev/$(lsblk -no PKNAME "$ROOT" | head -n 1)
 DATA=/dev/disk/by-partlabel/data
+KEEP=/run/tr-keep
+sys() { cat "/sys/class/block/$(basename "$(readlink -f "/dev/disk/by-partlabel/$1")")/$2"; }
+ours() { [ "$(blkid -o value -s LABEL "$1")" = data ] && mount -t ext4 "$1" /run/tr-data; }
 
 if [ ! -b "$DATA" ]; then
     echo "making the data partition on $DISK"
+    mkdir -p /run/tr-data
+    # Up to version 0.2 the settings began where boot_b is now. They move out of the way: what was set up,
+    # the paired phone and the USB login, but not the covers, which come again.
+    from=$(sys boot_b start); total=$(cat "/sys/class/block/${DISK#/dev/}/size")
+    if [ "$(blkid -o value -s LABEL /dev/disk/by-partlabel/boot_b)" = data ]; then
+        b=$(sys boot_b partition); r=$(sys root_b partition)
+        delpart "$DISK" "$b"; delpart "$DISK" "$r"
+        addpart "$DISK" 20 "$from" $((total - from)); udevadm settle --timeout=5
+        old=$(lsblk -nrpo NAME "$DISK" | grep -E '[^0-9]20$')
+        if [ -b "$old" ] && ours "$old"; then
+            mkdir -p "$KEEP"
+            for d in lib/bluetooth lib/thingrevived/ssh; do [ -d "/run/tr-data/$d" ] && mkdir -p "$KEEP/$d" && cp -a "/run/tr-data/$d/." "$KEEP/$d/"; done
+            mkdir -p -m 700 "$KEEP/lib/thingrevived"
+            for f in settings library heard spotify; do [ -f "/run/tr-data/lib/thingrevived/$f.json" ] && cp -a "/run/tr-data/lib/thingrevived/$f.json" "$KEEP/lib/thingrevived/"; done
+            umount /run/tr-data
+            echo "keeping the settings of the version before"
+        fi
+        delpart "$DISK" 20
+        partx -a -n "$b:$r" "$DISK"; udevadm settle --timeout=5
+        wipefs -aq /dev/disk/by-partlabel/boot_b
+    fi
     # the image is smaller than the storage, so its spare table has to go to the real end first
-    from=$(($(cat "/sys/class/block/${ROOT#/dev/}/start") + $(cat "/sys/class/block/${ROOT#/dev/}/size")))
-    sgdisk -e -n "0:$from:0" -c 0:data -t 0:8300 "$DISK" || exit 1
+    end=$(($(sys root_b start) + $(sys root_b size)))
+    sgdisk -e -n "0:$end:0" -c 0:data -t 0:8300 "$DISK" || exit 1
     n=$(sgdisk -p "$DISK" | awk '$NF == "data" { print $1 }')
     partx -a -n "$n" "$DISK" 2>/dev/null
     udevadm settle --timeout=10
     [ -b "$DATA" ] || exit 1
-    # Flashing a newer version replaces the partition table and not what follows it. Our own settings
-    # stay; whatever another system left at the same place does not.
-    keep=
-    mkdir -p /run/tr-data
-    if [ "$(blkid -o value -s LABEL "$DATA")" = data ] && mount -t ext4 "$DATA" /run/tr-data; then
-        [ -d /run/tr-data/lib/thingrevived ] && keep=1
+    # Flashing over this version or a later one leaves the settings where they are. Whatever another system
+    # left at the same place goes.
+    stay=
+    if [ ! -d "$KEEP" ] && ours "$DATA"; then
+        [ -d /run/tr-data/lib/thingrevived ] && stay=1
         umount /run/tr-data
     fi
-    if [ -n "$keep" ]; then echo "keeping the settings of the version before"; else wipefs -aq "$DATA"; fi
+    if [ -n "$stay" ]; then echo "keeping the settings"; else wipefs -aq "$DATA"; fi
 fi
 
 # "Erase and start over" leaves a note in the boot settings; it is acted on once
@@ -43,4 +71,9 @@ if [ "$(blkid -o value -s TYPE "$DATA")" = ext4 ]; then
     [ $r -le 2 ] && exit 0
     echo "settings could not be repaired, starting clean" >&2
 fi
-mkfs.ext4 -q -F -L data -m 0 -E lazy_itable_init=1,lazy_journal_init=1 "$DATA"
+mkfs.ext4 -q -F -L data -m 0 -E lazy_itable_init=1,lazy_journal_init=1 "$DATA" || exit 1
+if [ -d "$KEEP" ] && mount -t ext4 "$DATA" /run/tr-data; then
+    cp -a "$KEEP/." /run/tr-data/
+    umount /run/tr-data && rm -rf /run/tr-keep
+fi
+exit 0

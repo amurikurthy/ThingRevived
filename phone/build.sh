@@ -1,6 +1,7 @@
 #!/bin/sh
 # Builds the phone app. Needs Java 17 or later, and aapt2, zipalign and apksigner (all three are Ubuntu packages).
 #   phone/build.sh            makes $BUILD/phone/ThingRevived-<version>.apk
+#   CAR=folder phone/build.sh the same, with an update for the Car Thing inside
 # KEY is the folder with the signing key. A new one is made if it is empty. Keep it, and keep it out of git:
 # Android only updates an app over one that was signed with the same key.
 set -eu
@@ -24,12 +25,15 @@ get r8.jar e93ac1c06e99ae5dbdcc835bd97bae406f2b4140be3daa523ef71e5a548927fc http
 JDK=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/.*java.home = //p')
 W=$(mktemp -d "$OUT/work.XXXXXX")
 aapt2 compile --dir res -o "$W/res.zip"
-aapt2 link -I "$OUT/resources.jar" --manifest AndroidManifest.xml --java "$W/gen" -o "$W/app.apk" "$W/res.zip"
+# CAR is a folder with the Car Thing's update (car.update and car.json, from tools/update.py), to bring along
+set --; [ -z "${CAR:-}" ] || set -- -A "$CAR" -0 update
+aapt2 link "$@" -I "$OUT/resources.jar" --manifest AndroidManifest.xml --java "$W/gen" -o "$W/app.apk" "$W/res.zip"
 javac -Xlint:all,-serial,-classfile,-options --release 17 -cp "$OUT/android.jar" -d "$W/classes" $(find core app "$W/gen" -name '*.java')
 # R8 also drops what isn't used
 cat > "$W/keep.txt" <<K
 -dontobfuscate
 -keep class thing.revived.* { <init>(...); }
+-keep class thing.revived.Update\$Done { <init>(...); }
 K
 java -cp "$OUT/r8.jar" com.android.tools.r8.R8 --release --min-api 33 --lib "$OUT/android.jar" --lib "$JDK" --pg-conf "$W/keep.txt" --output "$W" $(find "$W/classes" -name '*.class')
 (cd "$W" && jar uf app.apk classes.dex)

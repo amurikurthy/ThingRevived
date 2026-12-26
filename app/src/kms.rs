@@ -1,8 +1,8 @@
 //! Puts Slint straight on the panel: DRM for the screen, OpenGL ES for drawing, libinput for touch.
 //!
-//! In 120 mode every refresh of the 60 Hz panel gets two drawings, the second with newer input. A
-//! small thread hands the newest finished one to the display just before the panel needs it, so a
-//! slow second drawing can never cost the first its place. Nothing is drawn while nothing changes.
+//! Every refresh of the 60 Hz panel gets two drawings, the second with newer input. A small thread hands
+//! the newest finished one to the display just before the panel needs it, so a slow second drawing can never
+//! cost the first its place. Nothing is drawn while nothing changes.
 //!
 //! The panel is mounted sideways. The app draws upright into a picture of its own, which is then turned
 //! onto the panel in one step, because the drawing library redraws every letter from its outline once
@@ -11,6 +11,7 @@
 //! The display setup, rotation and touch handling follow Slint's own linuxkms backend 1.19.1.
 use crate::pace::Pace;
 use crate::perf::{self, now};
+use crate::touch::Finger;
 use drm::control::{connector, crtc, framebuffer, Device as Control, Event, Mode, ModeTypeFlags, PageFlipFlags};
 use gbm::AsRaw;
 use glutin::{config::ConfigTemplateBuilder, context::{ContextApi, ContextAttributesBuilder, PossiblyCurrentContext, Version}, display::{AsRawDisplay, GetGlDisplay}, prelude::*, surface::{Surface, SurfaceAttributesBuilder, WindowSurface}};
@@ -394,7 +395,7 @@ impl Platform for Kms {
     fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
         let screen = Screen::new().map_err(|e| PlatformError::Other(e.to_string()))?;
         let a = Rc::<Adapter>::new_cyclic(|w: &std::rc::Weak<Adapter>| Adapter { window: Window::new(w.clone()), screen, redraw: Cell::new(true) });
-        a.window.try_dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: crate::SCALE })?;
+        a.window.dispatch_event_with_result(WindowEvent::ScaleFactorChanged { scale_factor: crate::models::scale() })?;
         *self.adapter.borrow_mut() = Some(a.clone());
         Ok(a)
     }
@@ -404,7 +405,7 @@ impl Platform for Kms {
 }
 
 /// A buffer that is drawn and not yet free again, with the first press it answers.
-struct Drawn { id: u64, buffer: Buffer, press: Option<u64>, began: u64, fence: Option<OwnedFd> }
+struct Drawn { id: u64, #[allow(dead_code)] buffer: Buffer, press: Option<u64>, began: u64, fence: Option<OwnedFd> }
 
 impl Kms {
     fn run(&self) -> Result<(), Error> {
@@ -487,8 +488,8 @@ impl Kms {
                     if now().abs_diff(at) > 1_000_000_000 { at = now(); } // a display without its own clock
                     // presses answered by drawings that were passed over count for this one
                     let press = held.iter_mut().filter(|d| Some(d.id) <= id).filter_map(|d| d.press.take()).min();
-                    perf::shown(at, pace.period, press);
-                    pace.refreshed(at);
+                    let missed = pace.refreshed(at, moving);
+                    perf::shown(at, pace.period, press, missed);
                     shown = id.or(shown);
                     tidy(&mut held, &slot, shown);
                 }
@@ -543,7 +544,7 @@ impl input::LibinputInterface for Open {
 }
 
 /// Lifting a finger comes without a place, so the last one is kept for each finger.
-struct Touch { lib: input::Libinput, start: u64, last: std::collections::HashMap<u32, LogicalPosition> }
+struct Touch { lib: input::Libinput, start: u64, last: std::collections::HashMap<u32, (LogicalPosition, Finger)> }
 impl Touch {
     fn new(start: u64) -> Result<Self, Error> {
         let mut lib = input::Libinput::new_with_udev(Open);
@@ -566,7 +567,11 @@ impl Touch {
                 _ => continue,
             };
             let slot = slot.unwrap_or(0);
-            let position = match at { Some(p) => { self.last.insert(slot, p); p } None => match self.last.remove(&slot) { Some(p) => p, None => continue } };
+            let position = match (at, phase) {
+                (Some(p), Started) => { self.last.insert(slot, (p, Finger::down(p))); p }
+                (Some(p), _) => { let Some(l) = self.last.get_mut(&slot) else { continue }; l.0 = l.1.moved(p); l.0 }
+                (None, _) => match self.last.remove(&slot) { Some(l) => l.0, None => continue },
+            };
             perf::input();
             let event_time = i_slint_core::animations::Instant::from_nanos((us * 1000).saturating_sub(self.start));
             w.dispatch_event(WindowEvent::internal(InternalEvent::Touch { id: slot as i32, position: i_slint_core::lengths::logical_point_from_api(position), phase, event_time: Some(event_time), history: Default::default() }));

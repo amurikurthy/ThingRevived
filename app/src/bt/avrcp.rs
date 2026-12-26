@@ -19,7 +19,6 @@ const CONTROL: u8 = 0x0;
 const NOTIFY: u8 = 0x3;
 const RSP_NOT_IMPLEMENTED: u8 = 0x8;
 const RSP_ACCEPTED: u8 = 0x9;
-const RSP_REJECTED: u8 = 0xA;
 const RSP_STABLE: u8 = 0xC;
 const RSP_CHANGED: u8 = 0xD;
 const RSP_INTERIM: u8 = 0xF;
@@ -141,6 +140,8 @@ pub struct Client {
     notify_labels: Vec<(u8, u8)>,
     refresh_song: bool,
     refresh_settings: bool,
+    /// Questions in a row that the phone left unanswered.
+    silent: u8,
 }
 
 /// Commands from the player to this link.
@@ -149,7 +150,7 @@ pub enum Command { Set { attr: u8, value: u8 }, Expect { playing: bool }, Stop }
 impl Client {
     pub fn new(ch: Channel) -> io::Result<Self> {
         ch.set_timeout(Duration::from_millis(1500))?;
-        Ok(Self { ch, label: 0, partial: None, events: vec![], settings: vec![], song: Song::default(), motion: Motion::default(), notify_labels: vec![], refresh_song: true, refresh_settings: true })
+        Ok(Self { ch, label: 0, partial: None, events: vec![], settings: vec![], song: Song::default(), motion: Motion::default(), notify_labels: vec![], refresh_song: true, refresh_settings: true, silent: 0 })
     }
 
     fn next_label(&mut self) -> u8 {
@@ -221,8 +222,19 @@ impl Client {
         let mut want = label;
         let deadline = Instant::now() + Duration::from_secs(3);
         loop {
-            if Instant::now() > deadline { return Err(io::ErrorKind::TimedOut.into()); }
-            let Some((l, is_rsp, body)) = self.read_message()? else { continue };
+            let got = match self.read_message() {
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => None,
+                other => Some(other?),
+            };
+            // A phone that wakes up, or is busy with the radio, skips an answer now and then. Only one that
+            // says nothing at all any more is given up.
+            if got.is_none() || Instant::now() > deadline {
+                self.silent += 1;
+                if self.silent > 6 { return Err(io::Error::new(io::ErrorKind::TimedOut, "the phone stopped answering")); }
+                return Ok(None);
+            }
+            self.silent = 0;
+            let Some((l, is_rsp, body)) = got.flatten() else { continue };
             if !is_rsp || l != want { self.handle_other(l, is_rsp, &body)?; continue; }
             let Some(r) = parse_vendor(&body) else {
                 // e.g. a bare NOT IMPLEMENTED without the vendor header
@@ -272,7 +284,7 @@ impl Client {
                 }
             }
             polls += 1;
-            // Notifications can be lost across a tether hiccup; re-reading the song is cheap.
+            // Notifications can be lost when the link hiccups; re-reading the song is cheap.
             if polls % 6 == 0 { self.refresh_song = true; }
             match next_command(Duration::from_millis(500)) {
                 Some(Command::Stop) => return Ok(()),
@@ -329,6 +341,7 @@ mod tests {
     use super::*;
     use std::os::fd::{FromRawFd, OwnedFd};
     use std::sync::{Arc, Mutex};
+    const RSP_REJECTED: u8 = 0xA;
 
     fn pair() -> (Channel, Channel) {
         let mut f = [0; 2];
@@ -402,6 +415,30 @@ mod tests {
         let play: Vec<bool> = ev.iter().filter_map(|e| if let Event::Position(_, _, p) = e { Some(*p) } else { None }).collect();
         assert!(play[2] && play[3], "should be playing while position moves: {play:?}");
         assert!(!play.last().unwrap(), "should stop once position is still: {play:?}");
+    }
+
+    #[test]
+    fn a_late_answer_is_no_reason_to_hang_up() {
+        let (a, b) = pair();
+        let state = Arc::new(Mutex::new((true, 1000, "Harbor Lights")));
+        std::thread::spawn(move || {
+            // the first question gets nothing at all, and the next ones are answered
+            let _ = b.recv(&mut [0u8; 1024]);
+            fake_phone(b, state)
+        });
+        let c = Client::new(a).unwrap();
+        c.ch.set_timeout(Duration::from_millis(50)).unwrap();
+        let (mut n, mut songs) = (0, 0);
+        c.run(|_| { n += 1; (n == 2).then_some(Command::Stop) }, |e| songs += matches!(e, Event::Song(_)) as i32).unwrap();
+        assert_eq!(songs, 1);
+    }
+
+    #[test]
+    fn a_phone_that_says_nothing_is_given_up() {
+        let (a, _b) = pair();
+        let c = Client::new(a).unwrap();
+        c.ch.set_timeout(Duration::from_millis(5)).unwrap();
+        assert_eq!(c.run(|_| None, |_| {}).unwrap_err().kind(), io::ErrorKind::TimedOut);
     }
 
     #[test]

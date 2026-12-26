@@ -1,5 +1,9 @@
 package thing.revived.core;
 
+import java.io.IOException;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 /** What only the phone itself can do. The tests stand in for it. */
 public interface Phone {
     /** Kept in this app's own storage. */
@@ -17,6 +21,14 @@ public interface Phone {
 
     /** Gets a sleeping Spotify app going, so that it can be told what to play. First quietly, then by opening it. */
     void wakeSpotify(boolean open);
+
+    /** What comes next in the phone's own player, as [{"id", "title", "artist"}]. */
+    JSONArray upNext();
+
+    /** The Car Thing's system that this app brought along: {"version", "layout", "size"}, or null. */
+    JSONObject car();
+    /** A piece of it. */
+    byte[] carPart(long at, int size) throws IOException;
 
     /** Answers, declines or ends a call. */
     void call(String key, String what) throws Trouble;

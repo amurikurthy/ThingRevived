@@ -84,7 +84,6 @@ impl Channel {
         let n = unsafe { libc::send(self.0.as_raw_fd(), buf.as_ptr().cast(), buf.len(), libc::MSG_NOSIGNAL) };
         if n < 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
     }
-    pub fn shutdown(&self) { unsafe { libc::shutdown(self.0.as_raw_fd(), libc::SHUT_RDWR); } }
 }
 
 impl Read for Channel { fn read(&mut self, b: &mut [u8]) -> io::Result<usize> { self.recv(b) } }

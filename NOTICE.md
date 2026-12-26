@@ -15,7 +15,7 @@ The phone app contains no library. Building and testing it fetches Android's own
 [Robolectric](https://robolectric.org) (Apache-2.0 and MIT) and Google's R8 (BSD-3-Clause). None of that is in the app.
 
 Asked for while it runs: lyrics from [LRCLIB](https://lrclib.net) and, credited on screen, forecasts by [Open-Meteo](https://open-meteo.com)
-(CC BY 4.0), rain radar by [RainViewer](https://www.rainviewer.com) (personal use), map © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
+(CC BY 4.0).
 
 Ideas, not code, came from [Nocturne](https://github.com/usenocturne/nocturne),
 [WispOS](https://github.com/picovrfbt/WispOS), [Mira](https://github.com/mira-thing/mira-releases)

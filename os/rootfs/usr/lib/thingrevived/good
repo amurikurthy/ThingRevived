@@ -1,0 +1,23 @@
+#!/bin/sh
+# good        this start worked: the boot loader may count on it
+# good trial  after an update: if this start does not work, go back to the version before
+slot=a; grep -q PARTLABEL=root_b /proc/cmdline && slot=b
+trial() { [ "$(fw_printenv -n update_trial 2>/dev/null)" = 1 ]; }
+if [ "${1:-}" = trial ]; then
+    trial || exit 0
+    sleep 150
+    trial || exit 0
+    echo "this version does not get going, back to the one before"
+    systemctl reboot
+    exit 0
+fi
+# The first picture is up. A new version also needs its radio, or it could never be updated again.
+if trial; then
+    i=0
+    while [ $i -lt 100 ] && ! { [ -e /sys/class/bluetooth/hci0 ] && systemctl -q is-active bluetooth.service; }; do sleep 1; i=$((i + 1)); done
+    [ $i -lt 100 ] || exit 1
+    fw_setenv "slot_${slot}_tries" 3
+    fw_setenv update_trial
+else
+    fw_setenv "slot_${slot}_tries" 3
+fi

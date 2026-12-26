@@ -71,6 +71,7 @@ public final class MainActivity extends Activity {
         hub.screen = this::draw;
         registerReceiver(paired, new IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED), RECEIVER_EXPORTED);
         LinkService.start(this);
+        Update.look(hub);
         draw();
     }
     @Override protected void onStop() { hub.screen = null; unregisterReceiver(paired); super.onStop(); }
@@ -83,12 +84,30 @@ public final class MainActivity extends Activity {
         page.removeAllViews();
         id = null;
         look.text(page, "ThingRevived", 28, Look.TEXT);
+        String say = hub.say; hub.say = null;
+        if (say != null) say(say);
+        update();
         carThing(look.card(page, "Car Thing"));
-        spotify(look.card(page, "Spotify"));
+        spotify(look.card(page, hub.questions.spotify.linked() ? "Spotify" : "Spotify library, if you want it"));
         permissions(look.card(page, "Permissions"));
         popUps(look.card(page, "On the Car Thing"));
         String car = hub.keep("car_version");
         look.text(page, "App " + hub.version() + (car == null ? "" : ", Car Thing " + car) + ". What your notifications say goes to the Car Thing and nowhere else, and is never saved.", 13, Look.DIM);
+    }
+
+    private void update() {
+        thing.revived.core.Release r = Update.found;
+        if (r != null) {
+            LinearLayout c = look.card(page, "Version " + r.version + " is out");
+            look.text(c, "It brings the Car Thing’s update along. Android asks before it installs.", 15, Look.DIM);
+            look.button(c, Update.busy == null ? "Update this app" : Update.busy, true, () -> Update.install(hub)).setEnabled(Update.busy == null);
+        }
+        if (hub.link != null && hub.carIsBehind()) {
+            String v = hub.car().optString("version");
+            LinearLayout c = look.card(page, "Car Thing " + v + " is ready");
+            look.text(c, "It goes over Bluetooth while the music plays, and the Car Thing restarts at the end. If the new version doesn’t start, the one it has now comes back.", 15, Look.DIM);
+            look.button(c, "Update the Car Thing", true, () -> { try { hub.tell(new org.json.JSONObject().put("news", "update.start").put("car", hub.car())); say("Your Car Thing shows how far it is. Keep it plugged in and near the phone."); } catch (org.json.JSONException e) { throw new AssertionError(e); } });
+        }
     }
 
     private void carThing(LinearLayout c) {
@@ -96,7 +115,7 @@ public final class MainActivity extends Activity {
         BluetoothAdapter a = hub.bluetooth();
         if (hub.link != null) {
             look.text(c, "Connected", 16, Look.GOOD);
-            if (!hub.matches) look.text(c, "The app and the Car Thing come from different versions. Install the app and the ZIP that belong together.", 15, Look.WARM);
+            if (!hub.matches) look.text(c, "The app and the Car Thing come from different versions. Update both to the newest.", 15, Look.WARM);
         } else if (a == null) look.text(c, "This phone has no Bluetooth.", 15, Look.WARM);
         else if (may && !a.isEnabled()) {
             look.text(c, "Bluetooth is off.", 15, Look.WARM);
@@ -113,7 +132,7 @@ public final class MainActivity extends Activity {
 
     private void spotify(LinearLayout c) {
         Spotify s = hub.questions.spotify;
-        if (!installed(Hub.SPOTIFY)) look.text(c, "The Spotify app isn’t on this phone. You can still control Spotify elsewhere, but to play here, install it.", 15, Look.WARM);
+        if (!hub.installed(Hub.SPOTIFY)) look.text(c, "The Spotify app isn’t on this phone. You can still control Spotify elsewhere, but to play here, install it.", 15, Look.WARM);
         if (s.linked()) {
             look.text(c, "Linked", 16, Look.GOOD);
             long days = s.daysLeft();
@@ -122,6 +141,7 @@ public final class MainActivity extends Activity {
             look.button(c, "Unlink", false, () -> new AlertDialog.Builder(this).setTitle("Unlink Spotify?").setMessage("The Car Thing can’t show your library until you link it again.").setPositiveButton("Unlink", (d, w) -> new Thread(s::unlink).start()).setNegativeButton("Keep it", null).show());
             return;
         }
+        look.text(c, "Not needed for the player: songs, covers, lyrics and buttons already come from the Spotify app on this phone. Linking adds what Spotify gives only to its own developers’ apps: your playlists and their songs, albums, search, and choosing the device.", 15, Look.TEXT);
         look.text(c, "It signs in with your own free app on Spotify’s developer page. If you made one for this Car Thing before, use the same one.", 15, Look.DIM);
         look.text(c, "1.  Open the page and make an app with the Web API ticked.\n2.  Paste the return address into Redirect URIs, press Add, then Save.\n3.  Copy its Client ID, not the secret, into the box here.", 15, Look.TEXT);
         look.button(c, "Open Spotify’s developer page", false, () -> open("https://developer.spotify.com/dashboard"));
@@ -140,7 +160,7 @@ public final class MainActivity extends Activity {
         permission(c, "Notification access", "For the song that is on in any app, calls, and the pop-ups you choose.", access(), this::giveAccess);
         permission(c, "Phone calls", "To answer and hang up from the Car Thing. It can’t place calls or see your call list.", hub.may(Manifest.permission.ANSWER_PHONE_CALLS), () -> ask(null, Manifest.permission.ANSWER_PHONE_CALLS));
         permission(c, "Notifications", "For a quiet note while it is connected.", hub.may(Manifest.permission.POST_NOTIFICATIONS), () -> ask(null, Manifest.permission.POST_NOTIFICATIONS));
-        permission(c, "Start by itself", "To connect when the Car Thing turns on, also after the phone restarts.", known(), this::connect);
+        permission(c, "Start by itself", "To connect when the Car Thing turns on, without opening this app.", known(), this::connect);
         if (!access() && wentForAccess) {
             look.text(c, "If Android called notification access a restricted setting: open App info below, tap the three dots at the top, choose Allow restricted settings, then come back and try again. Android does this with apps that aren’t from a store.", 14, Look.WARM);
             look.button(c, "Open App info", false, this::appInfo);
@@ -157,6 +177,7 @@ public final class MainActivity extends Activity {
     }
 
     private void popUps(LinearLayout c) {
+        look.toggle(c, "Get Spotify ready", "When the Car Thing connects and nothing plays. Spotify may open on the phone.", hub.flag("wake_spotify", true), (v, on) -> hub.set("wake_spotify", on));
         look.toggle(c, "Show calls", "Who is calling, with Answer and Decline.", hub.flag("calls", true), (v, on) -> hub.set("calls", on));
         look.toggle(c, "Show what messages say", "Off, a pop-up only names the app and who wrote.", !hub.flag("hide_text", false), (v, on) -> hub.set("hide_text", !on));
         int n = hub.apps().size();
@@ -165,7 +186,6 @@ public final class MainActivity extends Activity {
 
     // ---- permissions ----------------------------------------------------------------------
 
-    private boolean installed(String p) { try { getPackageManager().getPackageInfo(p, 0); return true; } catch (PackageManager.NameNotFoundException e) { return false; } }
     private boolean access() { return getSystemService(NotificationManager.class).isNotificationListenerAccessGranted(new ComponentName(this, Notes.class)); }
     private void giveAccess() {
         wentForAccess = true;

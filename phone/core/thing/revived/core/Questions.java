@@ -18,7 +18,6 @@ public final class Questions {
     private final Phone phone;
     /** Covers of the phone's own player, by the name they were given. */
     private final Map<String, byte[]> own = new ConcurrentHashMap<>();
-    private volatile String radarHost;
 
     public Questions(Phone phone) { this.phone = phone; this.spotify = new Spotify(phone); }
 
@@ -35,9 +34,8 @@ public final class Questions {
                     case "lyrics.get": return value(word(new JSONObject(get(lyrics("get", with) + "&album_name=" + Http.encode(with.optString("album")) + "&duration=" + with.optLong("secs"), 15).text())));
                     case "weather": return value(new JSONObject(get(weather(with), 20).text()));
                     case "town": return value(new JSONObject(get(phone.base("GEO", "https://geocoding-api.open-meteo.com") + "/v1/search?count=8&name=" + Http.encode(with.getString("name")), 12).text()));
-                    case "radar.list": return value(radar());
-                    case "radar.picture": return picture(get(radarPicture(with), 20).body());
-                    case "map.tile": return picture(get(phone.base("MAP", "https://tile.openstreetmap.org") + "/" + within(with.getInt("z"), 0, 9) + "/" + within(with.getInt("x"), 0, 511) + "/" + within(with.getInt("y"), 0, 511) + ".png", 20).body());
+                    case "player.queue": return value(phone.upNext());
+                    case "update.part": return picture(update(with));
                     case "call": phone.call(with.getString("key"), with.getString("do")); return value(true);
                     default: throw new Trouble("unknown");
                 }
@@ -64,8 +62,10 @@ public final class Questions {
         if (url.startsWith("phone:")) { byte[] b = own.get(url); if (b == null) throw new Trouble("status 404"); return phone.fit(b, size); }
         URI u; try { u = URI.create(url); } catch (IllegalArgumentException e) { throw new Trouble("status 404"); }
         String host = u.getHost() == null ? "" : u.getHost();
-        boolean known = "https".equals(u.getScheme()) && (host.endsWith(".scdn.co") || host.endsWith(".spotifycdn.com") || host.equals("coverartarchive.org"));
-        for (String n : new String[] { "API", "CAA" }) { String b = phone.base(n, ""); known |= !b.isEmpty() && url.startsWith(b.substring(0, b.indexOf('/', 8))); }
+        String archive = "https://coverartarchive.org";
+        if (url.startsWith(archive + "/")) return phone.fit(get(phone.base("CAA", archive) + url.substring(archive.length()), 20).body(), size);
+        boolean known = "https".equals(u.getScheme()) && (host.endsWith(".scdn.co") || host.endsWith(".spotifycdn.com"));
+        String test = phone.base("API", ""); known |= !test.isEmpty() && url.startsWith(test.substring(0, test.indexOf('/', 8)));
         if (!known) throw new Trouble("status 404");
         return phone.fit(get(url, 20).body(), size);
     }
@@ -105,17 +105,14 @@ public final class Questions {
             + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=6&timezone=auto&"
             + (with.optBoolean("fahrenheit") ? "temperature_unit=fahrenheit&wind_speed_unit=mph" : "temperature_unit=celsius&wind_speed_unit=kmh");
     }
-    private JSONObject radar() throws IOException, Trouble, JSONException {
-        JSONObject v = new JSONObject(get(phone.base("RADAR", "https://api.rainviewer.com") + "/public/weather-maps.json", 15).text());
-        String host = v.getString("host");
-        if (!host.matches("https://[a-z0-9.-]+\\.rainviewer\\.com") && phone.base("RADAR", "").isEmpty()) throw new Trouble("other", 0, "unexpected picture address");
-        radarHost = host;
-        return v;
-    }
-    private String radarPicture(JSONObject with) throws IOException, Trouble, JSONException {
-        if (radarHost == null) radar();
-        String path = with.getString("path");
-        if (!path.matches("/v2/radar/[A-Za-z0-9_-]+")) throw new Trouble("status 404");
-        return radarHost + path + "/512/" + within(with.getInt("zoom"), 0, 7) + "/" + place(with, "lat", 90) + "/" + place(with, "lon", 180) + "/2/1_1.png";
+
+    // ---- the Car Thing's own system -------------------------------------------------------
+
+    private byte[] update(JSONObject with) throws JSONException, IOException, Trouble {
+        JSONObject car = phone.car();
+        if (car == null || !car.getString("version").equals(with.getString("version"))) throw new Trouble("status 404");
+        long at = with.getLong("at"), size = car.getLong("size");
+        if (at < 0 || at >= size) throw new Trouble("status 416");
+        return phone.carPart(at, (int) Math.min(size - at, within(with.getInt("size"), 1, 1 << 20)));
     }
 }

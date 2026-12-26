@@ -17,7 +17,8 @@ Use the cable and the port that worked for flashing: some cables only carry powe
 
 ## 1. Open the login, once
 
-On the Car Thing, turn on **Settings, SSH over USB**. A password appears under it. It is only for the next
+On the Car Thing, go to the end of Settings, hold **ThingRevived** for two seconds, and turn on **Login over
+USB**. (In 0.2 it is **SSH over USB**, in plain sight.) A password appears under it. It is only for the next
 step, and the person types it themselves, in their own terminal, never in a chat.
 
 Make a key for this work, unless there is one:
@@ -51,7 +52,19 @@ Turning the switch off on the Car Thing closes the login and forgets the keys.
 
 ## 2. Measure
 
-The app can write down, once a second, how it drew. This lasts until the next restart:
+The app can go through every screen by itself, with a finger that isn't there, and write down how each was
+drawn. It takes about half a minute and works best with music on and the phone connected:
+
+```
+touch /run/thingrevived/tour; journalctl -u thingrevived -f | grep --line-buffered tour:
+```
+
+Each line is one move: pictures drawn and shown a second, how many refreshes of the panel should have had a
+new picture and got none (`late`), the longest wait for one, and what the processor, new covers and the
+graphics chip took, in milliseconds that only 1 drawing in 20 went over. The aim is 60 shown, about 120
+drawn, and none late. The last line adds the late ones up. Run it at each **Size** in Settings.
+
+To watch it while a person uses it, it can write such numbers down once a second, until the next restart:
 
 ```
 mkdir -p /run/systemd/system/thingrevived.service.d
@@ -60,9 +73,7 @@ systemctl daemon-reload && systemctl restart thingrevived
 journalctl -u thingrevived -f | grep frames:
 ```
 
-Seconds in which nothing moved are left out. `drawn` and `shown` are per second, `late` counts refreshes of
-the panel that got no new picture, and `cpu`, `uploads` and `gpu_ms` are milliseconds that only 1 drawing
-in 20 went over. Worth having beside it:
+Seconds in which nothing moved are left out. Worth having beside it:
 
 ```
 cat /sys/class/devfreq/*/cur_freq /sys/devices/system/cpu/cpufreq/policy0/scaling_cur_freq
@@ -82,10 +93,11 @@ ssh -i ~/.ssh/thingrevived root@10.42.1.2 "mkdir -p /var/lib/thingrevived/dev"
 scp -i ~/.ssh/thingrevived /tmp/tr/thingrevived root@10.42.1.2:/var/lib/thingrevived/dev/
 ```
 
-Then, on the Car Thing, run that one in place of the built-in one:
+A build made for 0.3 also runs on 0.2.1, apart from updates. Then, on the Car Thing, run that one in place of the built-in one:
 
 ```
 chmod 755 /var/lib/thingrevived/dev/thingrevived
+mkdir -p /run/systemd/system/thingrevived.service.d
 printf '[Service]\nExecStart=\nExecStart=/var/lib/thingrevived/dev/thingrevived\n' > /run/systemd/system/thingrevived.service.d/dev.conf
 systemctl daemon-reload && systemctl restart thingrevived
 ```

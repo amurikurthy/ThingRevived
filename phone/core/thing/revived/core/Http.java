@@ -10,8 +10,8 @@ import java.nio.charset.StandardCharsets;
 
 /** The few requests this app makes. */
 final class Http {
-    /** Names the app and nothing about its user, as OpenStreetMap, LRCLIB and MusicBrainz ask. */
-    static final String AGENT = "ThingRevived/0.2 (+https://github.com/amurikurthy/ThingRevived)";
+    /** Names the app and nothing about its user, as LRCLIB and MusicBrainz ask. */
+    static final String AGENT = "ThingRevived/0.3 (+https://github.com/amurikurthy/ThingRevived)";
     record Reply(int status, byte[] body, String retryAfter) { String text() { return new String(body, StandardCharsets.UTF_8); } }
 
     static Reply get(String url, int seconds, int limit) throws IOException { return send("GET", url, null, null, null, seconds, limit); }
@@ -32,7 +32,10 @@ final class Http {
         }
         int status = c.getResponseCode();
         try (InputStream in = status >= 400 ? c.getErrorStream() : c.getInputStream()) {
-            return new Reply(status, in == null ? new byte[0] : all(in, limit), c.getHeaderField("Retry-After"));
+            byte[] b = in == null ? new byte[0] : all(in, limit);
+            // half a picture would look like a whole one
+            if (b.length < c.getContentLengthLong()) throw new IOException("cut off");
+            return new Reply(status, b, c.getHeaderField("Retry-After"));
         }
     }
 

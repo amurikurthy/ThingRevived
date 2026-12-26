@@ -1,18 +1,16 @@
-//! Everything the phone is used for: pairing, the link to its app, song details, media keys, and
-//! internet over a tether for those who want that instead of the app.
+//! Everything the phone is used for: pairing, the link to its app, song details and media keys.
 pub mod avrcp;
 pub mod hid;
 pub mod l2cap;
 
-use crate::{link, net};
+use crate::link;
 use avrcp::Command as Avrcp;
 use l2cap::{parse_addr, Channel};
 use std::collections::HashMap;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::os::fd::AsRawFd;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use zbus::blocking::{Connection, Proxy};
 use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
 
@@ -29,20 +27,14 @@ pub enum BtEvent {
     PairingOver,
     /// a phone is paired (name), or none is
     Phone(Option<String>),
-    Tether(bool),
     /// the phone is in reach, and its battery if it says
     Status(bool, Option<u8>),
-    /// last tether problem, in words for the screen
-    TetherNote(String),
     MediaLink(bool),
     Media(avrcp::Event),
     /// something the phone app says unasked
     App(serde_json::Value, Vec<u8>),
     AppGone,
 }
-
-/// Off unless chosen in Settings: many phones refuse it on mobile data.
-pub static TETHER: AtomicBool = AtomicBool::new(false);
 
 type Managed = HashMap<OwnedObjectPath, HashMap<String, HashMap<String, OwnedValue>>>;
 
@@ -108,7 +100,8 @@ impl AppDoor {
 /// What the app hears first. It gets the ID of the person's own Spotify app, if one was typed here
 /// before, so that it need not be typed again on the phone.
 fn hello() -> serde_json::Value {
-    serde_json::json!({ "news": "hello", "protocol": link::PROTOCOL, "version": env!("CARGO_PKG_VERSION"), "client_id": crate::spotify::auth::Link::read().client_id })
+    let old: serde_json::Value = crate::settings::load("spotify.json");
+    serde_json::json!({ "news": "hello", "protocol": link::PROTOCOL, "version": env!("CARGO_PKG_VERSION"), "client_id": old["client_id"].as_str().unwrap_or(""), "layout": crate::update::LAYOUT })
 }
 fn app_record(name: &str) -> String {
     format!(r#"<?xml version="1.0" encoding="UTF-8"?><record>
@@ -189,14 +182,6 @@ pub fn phones(c: &Connection) -> zbus::Result<Vec<Phone>> {
     Ok(v)
 }
 
-/// Turns BlueZ's terse network errors into something to act on.
-pub fn tether_hint(err: &str) -> &'static str {
-    let e = err.to_lowercase();
-    if e.contains("host is down") || e.contains("page-timeout") || e.contains("no route") { "Your phone is out of range or its Bluetooth is off" }
-    else if e.contains("in progress") || e.contains("busy") { "Connecting to your phone" }
-    else { "Turn on Bluetooth tethering on your phone" }
-}
-
 impl Bt {
     pub fn start(name: String, tx: Sender<BtEvent>) -> Self {
         let bt = Bt { shared: Default::default(), media: Default::default(), remote: Default::default(), conn: Default::default() };
@@ -225,7 +210,7 @@ impl Bt {
 
     fn supervise(self, name: String, tx: Sender<BtEvent>) {
         loop {
-            if let Err(e) = self.session(&name, &tx) { eprintln!("bluetooth: {e}"); }
+            if let Err(e) = self.session(&name, &tx) { crate::link::say_once("bluetooth", &e); }
             *self.conn.lock().unwrap() = None;
             std::thread::sleep(Duration::from_secs(2));
         }
@@ -267,13 +252,12 @@ impl Bt {
         o.insert("RequireAuthentication", true.into());
         o.insert("RequireAuthorization", false.into());
         pm.call::<_, _, ()>("RegisterProfile", &(ObjectPath::try_from("/thingrevived/app")?, link::UUID, o))?;
-        if let Err(e) = self.remote.listen() { eprintln!("hid: {e}"); }
+        if let Err(e) = self.remote.listen() { crate::link::say_once("hid", &e); }
 
         *self.conn.lock().unwrap() = Some(c.clone());
         let mut known: Option<String> = Some("\u{0}".into());
-        let mut up = None;
         let mut status = None;
-        let mut wait = 1u64;
+        let mut called: Option<(Instant, u32)> = None;
         let mut media_on: Option<String> = None;
         loop {
             let list = phones(&c)?;
@@ -282,38 +266,33 @@ impl Bt {
                 known = first.clone();
                 let _ = tx.send(BtEvent::Phone(first.clone()));
                 self.discoverable(first.is_none());
-                wait = 1;
+                called = None;
             }
             let s = list.first().map(|p| (p.connected, p.battery.filter(|_| p.connected)));
             if s != status { status = s; let (on, battery) = s.unwrap_or_default(); let _ = tx.send(BtEvent::Status(on, battery)); }
-            let wanted = TETHER.load(Ordering::Relaxed);
-            let now = wanted && net::tether_ip().is_some();
-            if Some(now) != up { up = Some(now); let _ = tx.send(BtEvent::Tether(now)); wait = 1; }
             for p in &list {
                 let Ok(dev) = Proxy::new(&c, BLUEZ, p.path.as_str(), "org.bluez.Device1") else { continue };
                 if !dev.get_property::<bool>("Trusted").unwrap_or(true) { let _ = dev.set_property("Trusted", true); }
-                if wanted && !now {
-                    let n = Proxy::new(&c, BLUEZ, p.path.as_str(), "org.bluez.Network1")?;
-                    if !n.get_property::<bool>("Connected").unwrap_or(false) {
-                        match n.call::<_, _, String>("Connect", &("nap",)) {
-                            Ok(iface) => eprintln!("tether: {iface}"),
-                            Err(e) => { let _ = tx.send(BtEvent::TetherNote(tether_hint(&e.to_string()).into())); }
-                        }
-                    }
-                }
                 if let Some(a) = parse_addr(&p.address) {
                     if dev.get_property::<bool>("Connected").unwrap_or(false) {
-                        if !self.remote.connected() { if let Err(e) = self.remote.connect(a) { eprintln!("hid: {e}"); } }
+                        if !self.remote.connected() { if let Err(e) = self.remote.connect(a) { crate::link::say_once("hid", &e); } }
                         let idle = self.media.lock().unwrap().is_none();
                         if idle || media_on.as_ref() != Some(&p.address) {
                             if idle { self.start_media(a, tx.clone()); media_on = Some(p.address.clone()); }
                         }
+                        called = None;
                         break; // one phone at a time
+                    }
+                    // Android starts the phone app when a paired device connects, so calling the phone is all
+                    // that it takes to get everything going. It comes back quickly, or it is far away.
+                    let (last, times) = called.unwrap_or((Instant::now() - Duration::from_secs(3600), 0));
+                    if last.elapsed() > Duration::from_secs(if times < 5 { 3 } else { 20 }) {
+                        if self.remote.connect(a).is_err() && times == 0 { eprintln!("the phone is not in reach"); }
+                        called = Some((Instant::now(), times + 1));
                     }
                 }
             }
-            std::thread::sleep(Duration::from_secs(if now || !wanted || list.is_empty() { 1 } else { wait }));
-            wait = (wait * 2).min(8);
+            std::thread::sleep(Duration::from_secs(1));
         }
     }
 
@@ -330,7 +309,7 @@ impl Bt {
                     move |e| { let _ = t.send(BtEvent::Media(e)); },
                 )
             });
-            if let Err(e) = r { eprintln!("avrcp: {e}"); }
+            if let Err(e) = r { crate::link::say_once("song details over Bluetooth", &e); }
             let _ = tx.send(BtEvent::MediaLink(false));
             std::thread::sleep(Duration::from_secs(3)); // do not hammer a phone that said no
             *slot.lock().unwrap() = None;
@@ -341,11 +320,6 @@ impl Bt {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn hints() {
-        assert!(tether_hint("org.bluez.Error.Failed: Host is down").contains("out of range"));
-        assert!(tether_hint("org.bluez.Error.Failed: Connection refused").contains("tethering"));
-    }
     #[test]
     fn never_claims_to_be_a_speaker() {
         // 0x110b is Audio Sink, 0x110a Audio Source: advertising either would pull the phone's sound here
