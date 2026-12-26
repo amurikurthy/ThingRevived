@@ -105,16 +105,19 @@ pub struct GLItemRenderer<'a, R: femtovg::Renderer + TextureImporter> {
 
 // ThingRevived: many new layers in one frame would hold it up, such as when a row of cards comes into view.
 // Past the time that `set_layer_deadline` names, a layer that needs rendering keeps its old picture, or shows
-// nothing, and gets its turn in one of the next frames. At least one is rendered in every frame.
+// nothing, and gets its turn in one of the next frames. At least one is rendered in every frame, and none waits
+// longer than `LONGEST_WAIT`: the ones drawn last, such as the clock, would otherwise stay away for as long as
+// something before them keeps changing.
+const LONGEST_WAIT: std::time::Duration = std::time::Duration::from_millis(100);
 std::thread_local! {
     static LAYER_DEADLINE: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) };
-    static POSTPONED: RefCell<std::collections::HashSet<(*const (), u32)>> = RefCell::default();
+    static POSTPONED: RefCell<std::collections::HashMap<(*const (), u32), std::time::Instant>> = RefCell::default();
 }
 pub fn set_layer_deadline(at: Option<std::time::Instant>) {
     LAYER_DEADLINE.set(at);
 }
 pub(crate) fn forget_postponed(component: *const ()) {
-    POSTPONED.with(|p| p.borrow_mut().retain(|(c, _)| *c != component));
+    POSTPONED.with(|p| p.borrow_mut().retain(|(c, _), _| *c != component));
 }
 
 fn append_rect_with_radius_to_path(
@@ -1414,11 +1417,13 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
     /// ThingRevived: like `render_layer`, but leaves it for later when this frame has no time for it.
     fn layer_in_time(&mut self, item_rc: &ItemRc) -> Option<(PhysicalPoint, Rc<Texture<R>>)> {
         let key = (&(**item_rc.item_tree()) as *const _ as *const (), item_rc.index());
+        let now = std::time::Instant::now();
+        let since = POSTPONED.with(|p| p.borrow().get(&key).copied());
         let late = self.fresh_layers > 0
-            && LAYER_DEADLINE.get().is_some_and(|d| std::time::Instant::now() >= d);
+            && LAYER_DEADLINE.get().is_some_and(|d| now >= d)
+            && since.is_none_or(|s| now - s < LONGEST_WAIT);
         let old = self.layer_cache.with_entry(item_rc, |e| e.clone());
-        let waiting = POSTPONED.with(|p| p.borrow().contains(&key));
-        if waiting {
+        if since.is_some() {
             if late {
                 self.window.request_redraw();
                 return old;
@@ -1429,7 +1434,7 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
         let cache = self.layer_cache;
         cache.get_or_update_cache_entry(item_rc, || {
             if late {
-                POSTPONED.with(|p| p.borrow_mut().insert(key));
+                POSTPONED.with(|p| p.borrow_mut().insert(key, now));
                 self.window.request_redraw();
                 return old;
             }

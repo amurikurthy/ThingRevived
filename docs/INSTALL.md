@@ -1,7 +1,7 @@
 # Install ThingRevived 0.3
 
-You need two files of the same version: the app for the phone (`ThingRevived-0.3.0.apk`) and the ZIP for
-the Car Thing (`ThingRevived-0.3.0-terbium.zip`, not unpacked). This is the last time that the Car Thing has
+You need two files: the newest app for the phone (`ThingRevived-<version>.apk`) and a ZIP for the Car Thing
+from 0.3.0 on (`ThingRevived-<version>-terbium.zip`, not unpacked). The app may be the newer of the two. This is the last time that the Car Thing has
 to be flashed. After this, new versions go to it from the phone app.
 
 ## The Car Thing

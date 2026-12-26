@@ -1616,7 +1616,7 @@ impl State {
         let hold = "Hold it to keep what's playing";
         let button = |n: u8| match st.buttons.get(&n).and_then(|b| BUTTONS.iter().find(|x| x.0 == b)) { Some(b) => b.1.to_string(), None => st.presets.get(&n).map_or("Not set".into(), |p| p.name.clone()) };
         let mut v = vec![];
-        if let Some((new, _)) = &self.update.offer { v.push(row("update", "Update", &format!("Version {new}, from your phone. A few minutes."), "Install".into(), "action", false)); }
+        if let Some((new, _)) = &self.update.offer { v.push(row("update", "Update", &format!("Version {new} is on your phone"), "Install".into(), "action", false)); }
         v.extend([
             if self.linked() { row("unlink", "Spotify", &format!("Approve again in {days} days"), sure("unlink", "Unlink".into()), "action", false) } else { row("link", "Spotify", "Playlists, albums and search. Optional.", "Link".into(), "action", false) },
             row("phone", "Phone", &match (&self.side.phone, self.side.app) { (None, _) => "None paired".to_string(), (Some(p), true) => p.clone(), (Some(p), false) => format!("{p}, its app isn't connected") }, sure("phone", "Forget".into()), "action", false),

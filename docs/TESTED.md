@@ -1,6 +1,6 @@
 # What is tested, and what is not
 
-ThingRevived 0.3.0, December 26, 2026. **It is being tested and is not released.** What ran on
+ThingRevived 0.3.0 and 0.3.1, December 26, 2026. **It is being tested and is not released.** What ran on
 a real Car Thing so far is 0.2.1, and a first test version of 0.3.
 
 ## On a real Car Thing, version 0.2.1
@@ -79,6 +79,7 @@ next version, which `docs/USB.md` describes.
 | Flashing the ZIP with Terbium's own code | `tests/terbium/check.sh`, onto a pretend device, empty and with 0.2.1 in use, which then starts in the emulator | Every step runs, it starts, and what was set up in 0.2.1 is kept |
 | Setting it up: pairing, the phone app, home, library | two emulated machines joined by an emulated radio, `tests/phone/run.sh` | Pass, and both find each other again after a restart |
 | An update from the phone app, 0.3.0 to a made-up 0.3.1 | the same, over the emulated Bluetooth, from the row in Settings | 8.3 MB come over, it installs, starts, and the phone is connected again with everything as it was |
+| The real 0.3.1 onto 0.3.0, where the clock and the song's title came in seconds late after a start on a slow machine | the same | It installs, and they are there within seconds of the first picture |
 | An update whose app does not start | the same | It is tried twice, and then the version before starts again, with the phone connected |
 | Power lost while an update installs, at four moments, and at two right after | the emulated machine is stopped dead and started again | During it: the old version starts, and a second try works. After it: the new one starts |
 | The recording code for the microphones | in the emulator, on Linux's own sound loop | Opens, and reads at the right pace |
