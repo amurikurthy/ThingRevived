@@ -32,11 +32,14 @@ The person then leaves that key on the Car Thing, and types the password when it
 cat ~/.ssh/thingrevived.pub | ssh -o StrictHostKeyChecking=accept-new root@10.42.1.2 "cat >> /var/lib/thingrevived/ssh/authorized_keys"
 ```
 
-On Windows, in Command Prompt, where `ssh` is built in too:
+On Windows, in Command Prompt (not PowerShell). Here the key goes inside the command, because Windows' `ssh`
+loses what is piped into it when the first try at the password is wrong:
 
 ```
-type "%USERPROFILE%\.ssh\thingrevived.pub" | ssh -o StrictHostKeyChecking=accept-new root@10.42.1.2 "cat >> /var/lib/thingrevived/ssh/authorized_keys"
+for /f "usebackq delims=" %k in ("%USERPROFILE%\.ssh\thingrevived.pub") do ssh -o StrictHostKeyChecking=accept-new root@10.42.1.2 "echo '%k' >> /var/lib/thingrevived/ssh/authorized_keys; cat /var/lib/thingrevived/ssh/authorized_keys"
 ```
+
+It has to end by printing one line that starts with `ssh-ed25519`. If it prints nothing, the key is not there.
 
 From then on this works with no password, also after the Car Thing restarts:
 
