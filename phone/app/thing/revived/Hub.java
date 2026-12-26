@@ -161,6 +161,9 @@ public final class Hub extends Application implements Phone {
     @Override public boolean control(String what, long ms) { Notes n = Notes.now; return n != null && n.control(SPOTIFY, what, ms); }
     @Override public JSONArray upNext() { Notes n = Notes.now; return n == null ? new JSONArray() : n.upNext(); }
 
+    @Override public JSONArray notes() { Notes n = Notes.now; return n == null ? null : n.all(); }
+    @Override public byte[] noteIcon(String app) { Notes n = Notes.now; return n == null ? Link.Message.NONE : n.iconOf(app); }
+
     @Override public synchronized JSONObject car() {
         if (!lookedForCar) {
             lookedForCar = true;

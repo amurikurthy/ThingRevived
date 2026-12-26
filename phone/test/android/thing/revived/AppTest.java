@@ -33,13 +33,14 @@ public class AppTest {
 
     Hub hub() { return (Hub) RuntimeEnvironment.getApplication(); }
     final java.util.List<String> heard = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+    volatile int waiting = -1;
     thing.revived.core.Link car, phone;
     /** A Car Thing at the other end of two pipes. */
     void connect() throws Exception {
         PipedInputStream a = new PipedInputStream(1 << 20), b = new PipedInputStream(1 << 20);
         car = new thing.revived.core.Link(a, new PipedOutputStream(b), new thing.revived.core.Link.Side() {
             public thing.revived.core.Link.Message ask(String w, org.json.JSONObject o) { return null; }
-            public void news(org.json.JSONObject o) { heard.add(o.toString()); }
+            public void news(org.json.JSONObject o) { if (o.optString("news").equals("notes")) waiting = o.optInt("count"); else heard.add(o.toString()); }
         });
         phone = new thing.revived.core.Link(b, new PipedOutputStream(a), new thing.revived.core.Link.Side() {
             public thing.revived.core.Link.Message ask(String w, org.json.JSONObject o) { return hub().questions.ask(w, o); }
@@ -166,7 +167,7 @@ public class AppTest {
         Activity a = Robolectric.buildActivity(AppsActivity.class).setup().get();
         Thread.sleep(500); Shadows.shadowOf(Looper.getMainLooper()).idle();
         shoot(a, "apps");
-        ListView l = (ListView) ((ViewGroup) ((ViewGroup) a.findViewById(android.R.id.content)).getChildAt(0)).getChildAt(2);
+        ListView l = (ListView) ((ViewGroup) ((ViewGroup) a.findViewById(android.R.id.content)).getChildAt(0)).getChildAt(3);
         assertEquals(3, l.getAdapter().getCount());
         l.getAdapter().getView(1, null, l).performClick();
         assertEquals(java.util.Set.of("org.messages", "org.mail"), hub().apps());
@@ -205,6 +206,33 @@ public class AppTest {
         assertTrue(after(() -> n.onNotificationPosted(c2, null)).contains("\"running\":true"));
         assertTrue(n.call(c2.getKey(), "end"));
         assertTrue(after(() -> n.onNotificationRemoved(c2)).contains("call.gone"));
+    }
+
+    /** The page has what waits from every app, also those that may not pop up, and nothing that is only running. */
+    @Test public void page() throws Exception {
+        app("org.messages", "Messages"); app("org.game", "Game");
+        hub().apps(new java.util.HashSet<>(java.util.Set.of("org.messages")));
+        connect();
+        Notes.now = null;
+        assertTrue(hub().questions.ask("notes", new org.json.JSONObject()).head().isNull("value"));
+        Notes n = Robolectric.buildService(Notes.class).create().get(); Notes.now = n;
+        org.robolectric.shadows.ShadowNotificationListenerService all = Shadows.shadowOf(n);
+        all.addActiveNotification(posted("org.messages", 1, note("Mara", "On my way").setStyle(new Notification.BigTextStyle().bigText("On my way, ten minutes")).build()));
+        all.addActiveNotification(posted("org.game", 2, note("Play now", "x").build()));
+        all.addActiveNotification(posted("org.game", 3, note("Downloading", "x").setOngoing(true).build()));
+        all.addActiveNotification(posted("org.messages", 4, note("2 chats", "x").setGroup("g").setGroupSummary(true).build()));
+        all.addActiveNotification(posted("org.messages", 5, note("Rook", "Hi").setGroup("g").build()));
+        after(() -> n.onNotificationPosted(posted("org.game", 2, note("Play now", "x").build()), null)); after(() -> { }); after(() -> { });
+        assertEquals(3, waiting);
+        org.json.JSONArray a = hub().questions.ask("notes", new org.json.JSONObject()).head().getJSONArray("value");
+        assertEquals(3, a.length());
+        String t = a.toString();
+        assertTrue(t, t.contains("ten minutes") && t.contains("Play now") && t.contains("Rook") && t.contains("\"app\":\"Game\"") && !t.contains("Downloading") && !t.contains("2 chats"));
+        Shadows.shadowOf(hub().getPackageManager()).setApplicationIcon("org.game", new android.graphics.drawable.ColorDrawable(Color.RED));
+        assertTrue(hub().questions.ask("notes.icon", new org.json.JSONObject().put("from", "org.game")).blob().length > 0);
+        assertEquals(0, hub().questions.ask("notes.icon", new org.json.JSONObject().put("from", "org.other")).blob().length);
+        hub().set("hide_text", true);
+        assertFalse(hub().questions.ask("notes", new org.json.JSONObject()).head().toString().contains("ten minutes"));
     }
 
     @Test public void player() throws Exception {

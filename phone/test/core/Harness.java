@@ -66,6 +66,13 @@ public final class Harness implements Phone {
     public void call(String key, String what) throws Trouble { log.append("call ").append(key).append(' ').append(what).append('\n'); if (key.equals("stuck")) throw new Trouble("refused"); }
     static final String CAR = System.getenv("CAR");
     public org.json.JSONArray upNext() { return phone.optJSONArray("queue") == null ? new org.json.JSONArray() : phone.optJSONArray("queue"); }
+    public org.json.JSONArray notes() { return phone.optJSONArray("notes"); }
+    public byte[] noteIcon(String app) {
+        try {
+            ByteArrayOutputStream p = new ByteArrayOutputStream(); BufferedImage i = new BufferedImage(45, 45, BufferedImage.TYPE_INT_ARGB); var g = i.createGraphics();
+            g.setColor(java.awt.Color.getHSBColor((app.hashCode() & 255) / 255f, 0.6f, 0.9f)); g.fillOval(0, 0, 45, 45); ImageIO.write(i, "png", p); return p.toByteArray();
+        } catch (IOException e) { throw new AssertionError(e); }
+    }
     public JSONObject car() { try { return CAR == null ? null : new JSONObject(java.nio.file.Files.readString(java.nio.file.Path.of(CAR, "car.json"))); } catch (IOException | JSONException e) { throw new AssertionError(e); } }
     public byte[] carPart(long at, int size) throws IOException { try (java.io.RandomAccessFile f = new java.io.RandomAccessFile(new java.io.File(CAR, "car.update"), "r")) { byte[] b = new byte[size]; f.seek(at); f.readFully(b); return b; } }
     public void linkChanged() { Link l = link; if (l != null) l.tell(status("status")); }

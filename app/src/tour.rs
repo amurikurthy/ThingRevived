@@ -43,7 +43,7 @@ pub const STEPS: &[(&str, Do, u64, bool)] = &[
     ("a playlist", Open("playlist"), 700, true), ("", Still, 1200, false), ("its songs", Swipe((0.5, 0.75), (0.5, 0.2)), 900, true), ("its songs, slowly", Slow((0.5, 0.8), (0.5, 0.2), 1600, true), 2000, true), ("its songs, flung", Fling((0.5, 0.75), (0.5, 0.25)), 1800, true), ("back to the Library", Back, 400, true),
     ("an album", Open("album"), 700, true), ("", Still, 1200, false), ("album songs", Swipe((0.5, 0.75), (0.5, 0.2)), 900, true), ("", Back, 400, false),
     ("to Search, with its keyboard", Go(Page::Search), 500, true), ("typing", Word, 1000, true), ("", Still, 1500, false), ("a word in one swipe", Glide, 1200, true), ("the cursor, pulled", Cursor, 1000, true), ("", Still, 900, false), ("the keyboard goes", Back, 400, true), ("results", Swipe((0.5, 0.7), (0.5, 0.3)), 900, true), ("results, slowly", Slow((0.5, 0.7), (0.5, 0.25), 1200, true), 1600, true), ("it comes", Keyboard, 400, true),
-    ("to Weather", Go(Page::Weather), 400, true), ("to Settings", Go(Page::Settings), 400, true), ("", Fling((0.4, 0.25), (0.4, 0.75)), 1200, false), ("settings down", Swipe((0.4, 0.75), (0.4, 0.2)), 900, true),
+    ("to the notifications", Go(Page::Notes), 400, true), ("to Weather", Go(Page::Weather), 400, true), ("to Settings", Go(Page::Settings), 400, true), ("", Fling((0.4, 0.25), (0.4, 0.75)), 1200, false), ("settings down", Swipe((0.4, 0.75), (0.4, 0.2)), 900, true),
     ("quick settings", Quick(true), 400, true), ("and away", Quick(false), 400, true),
     ("home again", Go(Page::Home), 500, true), ("", Shelves(false), 300, false),
 ];

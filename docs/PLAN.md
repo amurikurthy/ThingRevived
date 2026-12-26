@@ -31,7 +31,7 @@ address, so the app can't be used as an internet connection.
 | `call` | Answer, decline or end a call that the Car Thing was told about |
 
 Without being asked, the app tells the time and time zone, its battery, whether it is online and linked,
-the song that is on in any player, the chosen notifications, calls, and which version of the Car Thing's
+the song that is on in any player, notifications from the chosen apps, how many wait in all, calls, and which version of the Car Thing's
 system it brought along. The Car Thing tells it when to link or unlink, and passes on presses for the
 phone's player.
 
@@ -81,7 +81,7 @@ anything is written.
 feature list was compared with ours in December 2026. Nothing was copied from it: what is here was
 written new, in this project's own interface.
 
-**In:** any player on the phone, calls and notifications as pop-ups, preset buttons that open pages or
+**In:** any player on the phone, calls and notifications as pop-ups, a page with every unread notification, preset buttons that open pages or
 control playback, updates over Bluetooth, and the phone's battery. Weather, synced lyrics, automatic brightness
 and a clock screen were here already.
 

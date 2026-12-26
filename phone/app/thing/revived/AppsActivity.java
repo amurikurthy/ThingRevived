@@ -35,6 +35,7 @@ public final class AppsActivity extends Activity {
         LinearLayout page = look.column();
         look.clear(page);
         look.text(page, "Which apps pop up", 24, Look.TEXT);
+        look.text(page, "The notifications page on the Car Thing has all of them, from every app.", 14, Look.DIM);
         look.text(page, "A pop-up is a small card for a few seconds. What your phone keeps quiet about stays quiet here too, and Android hides sign-in codes.", 14, Look.DIM);
         ListView list = new ListView(this);
         list.setDivider(null);

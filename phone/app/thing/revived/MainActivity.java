@@ -157,7 +157,7 @@ public final class MainActivity extends Activity {
 
     private void permissions(LinearLayout c) {
         permission(c, "Nearby devices", "To talk to the Car Thing.", hub.may(Manifest.permission.BLUETOOTH_CONNECT), () -> ask(null, Manifest.permission.BLUETOOTH_CONNECT));
-        permission(c, "Notification access", "For the song that is on in any app, calls, and the pop-ups you choose.", access(), this::giveAccess);
+        permission(c, "Notification access", "For the song that is on in any app, calls, your notifications, and the pop-ups you choose.", access(), this::giveAccess);
         permission(c, "Phone calls", "To answer and hang up from the Car Thing. It can’t place calls or see your call list.", hub.may(Manifest.permission.ANSWER_PHONE_CALLS), () -> ask(null, Manifest.permission.ANSWER_PHONE_CALLS));
         permission(c, "Notifications", "For a quiet note while it is connected.", hub.may(Manifest.permission.POST_NOTIFICATIONS), () -> ask(null, Manifest.permission.POST_NOTIFICATIONS));
         permission(c, "Start by itself", "To connect when the Car Thing turns on, without opening this app.", known(), this::connect);
@@ -179,7 +179,7 @@ public final class MainActivity extends Activity {
     private void popUps(LinearLayout c) {
         look.toggle(c, "Get Spotify ready", "When the Car Thing connects and nothing plays. Spotify may open on the phone.", hub.flag("wake_spotify", true), (v, on) -> hub.set("wake_spotify", on));
         look.toggle(c, "Show calls", "Who is calling, with Answer and Decline.", hub.flag("calls", true), (v, on) -> hub.set("calls", on));
-        look.toggle(c, "Show what messages say", "Off, a pop-up only names the app and who wrote.", !hub.flag("hide_text", false), (v, on) -> hub.set("hide_text", !on));
+        look.toggle(c, "Show what messages say", "Off, a pop-up and the notifications page only name the app and who wrote.", !hub.flag("hide_text", false), (v, on) -> hub.set("hide_text", !on));
         int n = hub.apps().size();
         look.button(c, "Choose which apps pop up (" + n + ")", false, () -> startActivity(new Intent(this, AppsActivity.class)));
     }

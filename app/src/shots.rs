@@ -127,6 +127,15 @@ pub fn ready(_: &MainWindow) {
 }
 
 /// Has the phone do or say something.
+/// `n` notifications on the phone, the first of them long.
+fn waiting(n: usize) {
+    let now = jiff::Timestamp::now().as_millisecond();
+    let some = [("org.messages", "Messages", "Mara Okoye", "Running ten minutes late, save me a seat by the window"), ("org.mail", "Mail", "Lakeside Pavilion", "Your tickets for Saturday. Doors open at seven, and the band is on at eight"), ("org.calendar", "Calendar", "Dentist", "Tomorrow at 9:30"), ("org.news", "Morning Paper", "Snow until Sunday", "Up to six inches along the lake")];
+    let l: Vec<serde_json::Value> = (0..n).map(|i| { let (from, app, title, text) = some[i % 4]; let long = "I am on the way now, but the road along the lake is closed and everybody goes around through the town. ".repeat(6);
+        serde_json::json!({ "key": format!("k{i}"), "from": from, "app": app, "title": if i == 0 { "Mara Okoye".to_string() } else { format!("{title} {i}") }, "text": if i == 0 { long } else { text.to_string() }, "at": now - [20_000, 300_000, 7_200_000, 90_000_000, 400_000_000][i % 5] }) }).collect();
+    phone(serde_json::json!({ "set": { "notes": l } }));
+    phone(serde_json::json!({ "news": "notes", "count": n }));
+}
 fn phone(v: serde_json::Value) -> String {
     let a: ureq::Agent = ureq::Agent::config_builder().build().into();
     let at = std::env::var("THINGREVIVED_PHONE_CONTROL").unwrap();
@@ -606,6 +615,35 @@ pub fn run() {
         r.check("the next one comes", |a| a.get_note_shown() && a.get_note_title() == "Two" && !a.get_note_has_icon());
         phone(json!({"news": "note.gone", "key": "n2"}));
         r.check("and goes when it is read on the phone", |a| !a.get_note_shown());
+        // the page with all of them
+        r.input(Input::Back); r.a().set_player_open(false);
+        waiting(14);
+        r.check("the bell says that something waits", |a| a.get_notice_count() == 14 && a.get_notices().row_count() == 0);
+        r.a().invoke_go(Page::Notes);
+        r.check("the page has every one, with its app's picture", |a| a.get_notices().row_count() == 14 && a.get_notices().iter().all(|n| n.has_icon));
+        r.shot("notes");
+        for _ in 0..3 { r.input(Input::Knob(1)); }
+        r.check("the knob goes through them", |a| a.get_notice_sel() >= 2 && a.get_knob_mode());
+        let at = r.a().get_notice_sel();
+        press(&r);
+        r.check("a press opens one", |a| a.get_notice_open() == at);
+        r.input(Input::Knob(1));
+        r.check("the knob goes on to the next", |a| a.get_notice_open() == at + 1);
+        let title = r.a().get_notices().row_data(at as usize + 1).unwrap().title;
+        waiting(at as usize + 2);
+        r.check("it stays when others go", |a| a.get_notices().row_count() == at as usize + 2 && a.get_notice_open() == at + 1 && a.get_notices().row_data(at as usize + 1).unwrap().title == title);
+        waiting(1);
+        r.check("and the list is back when it goes itself", |a| a.get_notices().row_count() == 1 && a.get_notice_open() == -1);
+        r.tap(200.0, 28.0 + 42.0 + 40.0);
+        r.check("a tap opens one too", |a| a.get_notice_open() == 0);
+        r.shot("notes-reading");
+        r.input(Input::Back);
+        r.check("back goes to the list", |a| a.get_notice_open() == -1 && a.get_page() == Page::Notes);
+        waiting(0);
+        r.check("nothing left", |a| a.get_notices().row_count() == 0 && a.get_notice_count() == 0 && a.get_notice_note() == "No unread notifications");
+        phone(json!({"set": {"notes": null}})); phone(json!({"news": "notes", "count": 0}));
+        r.check("without access it says what to press", |a| a.get_notice_note().contains("Fix"));
+        r.a().invoke_go(Page::Home); r.a().set_player_open(true);
         phone(json!({"news": "call", "key": "c1", "app": "Phone", "name": "Rook Wren", "running": false}));
         r.check("a call rings", |a| a.get_call() == "ringing");
         press(&r);
@@ -697,6 +735,11 @@ fn gallery(r: &mut Rig, which: &str) {
         set(&|a| { a.set_online(false); a.set_app_on(false); }); r.shot(&name("home-connecting"));
         set(&|a| { a.set_online(true); a.set_app_on(true); });
         r.a().invoke_go(Page::Weather); r.shot(&name("weather"));
+        waiting(14); r.a().invoke_go(Page::Notes); r.run(900); top(r); r.shot(&name("notes"));
+        r.a().set_notice_sel(0); r.a().set_knob_mode(true); r.input(Input::Knob(2)); r.shot(&name("notes-knob")); r.a().set_knob_mode(false); top(r);
+        r.a().invoke_read_notice(0); r.shot(&name("notes-long")); r.a().invoke_read_notice(2); r.shot(&name("notes-short")); r.input(Input::Back);
+        set(&|a| a.set_notices(list(vec![crate::Notice { app: LONG.into(), title: LONG.into(), text: LONG.repeat(5).into(), time: "yesterday".into(), icon: Default::default(), has_icon: false }]))); r.shot(&name("notes-odd")); r.a().invoke_read_notice(0); r.shot(&name("notes-odd-open")); r.input(Input::Back);
+        waiting(0); r.run(500); r.shot(&name("notes-none"));
         r.a().invoke_go(Page::Library); r.run(900); r.shot(&name("library"));
         r.a().invoke_pick_tab(3); r.run(900); r.shot(&name("liked"));
         r.a().invoke_pick_tab(0); r.run(400);
@@ -777,7 +820,7 @@ fn knob(r: &mut Rig, size: &str) {
     let mut dice = move |n: u32| { seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345); (seed >> 16) % n };
     let (w, h) = models::window();
     let mut bad = 0;
-    for (name, page) in [("home", Page::Home), ("library", Page::Library), ("liked", Page::Library), ("playlist", Page::Detail), ("album", Page::Detail), ("search", Page::Search), ("settings", Page::Settings), ("queue", Page::Home)] {
+    for (name, page) in [("home", Page::Home), ("library", Page::Library), ("liked", Page::Library), ("playlist", Page::Detail), ("album", Page::Detail), ("search", Page::Search), ("settings", Page::Settings), ("notes", Page::Notes), ("queue", Page::Home)] {
         if std::env::var("ONLY").is_ok_and(|o| !o.split(',').any(|x| x == name)) { continue; }
         r.a().set_knob_mode(false);
         match name {
@@ -786,6 +829,7 @@ fn knob(r: &mut Rig, size: &str) {
             "playlist" => r.a().invoke_open_card("spotify:playlist:pl1".into()),
             "album" => r.a().invoke_open_card("spotify:album:al2".into()),
             "search" => { r.a().invoke_go(Page::Search); r.a().invoke_clear_query(); r.run(400); r.touch("L"); r.touch("o"); r.touch("w"); r.run(1200); r.input(Input::Back); }
+            "notes" => { waiting(23); r.a().invoke_go(Page::Notes); }
             "queue" => { r.a().invoke_go(Page::Home); r.a().set_player_open(true); r.a().invoke_open_sheet(Sheet::Queue); }
             _ => r.a().invoke_go(page),
         }

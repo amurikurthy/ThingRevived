@@ -27,6 +27,8 @@ emulators. See [What is tested](#what-is-tested) before you flash.
   shuffle, loop, like and what comes next where the player offers them, as Spotify does
 - **Calls and notifications** as a small card on top, from the apps you pick. The screen under it stays
   in use, and Back puts it away
+- **A page with every notification** that waits on the phone, from every app. Press one to read it whole, and
+  turn the knob for the next
 - **A bar on top** with the time, the weather, and whether your phone is there, online and charged
 - **Quick settings**: pull down from the top, or hold the button on top, for brightness, the sleep timer
   and the clock screen
@@ -71,7 +73,7 @@ app, and the app gets Spotify ready, so the last song, its cover and its lyrics 
 | Permission | For | Without it |
 |---|---|---|
 | Nearby devices | Talking to the Car Thing | Nothing works |
-| Notification access (a switch in Settings) | The song on in any app, calls, and pop-ups | Spotify still works, but controls answer slower, and the rest is missing |
+| Notification access (a switch in Settings) | The song on in any app, calls, pop-ups, and the notifications page | Spotify still works, but controls answer slower, and the rest is missing |
 | Phone calls | Answering and hanging up. It can't place calls or see your call list | You see who calls, and answer on the phone |
 | Notifications | The quiet note Android wants while an app stays connected | It still works |
 | Companion device (you pick the Car Thing from Android's list) | Starting by itself | Open the app to connect |

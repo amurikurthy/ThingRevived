@@ -13,7 +13,7 @@ use crate::models::{self, card, clock, cover, px, want, Cards, Grid, Songs, CARD
 use crate::settings::{load, offset_label, save, Place, Preset, Settings};
 use crate::spotify::{Device as Player, Error, Item, Paged, Playback, Res, Song, Spotify};
 use crate::weather::{self, Weather};
-use crate::{link, perf, touch as finger, update, App, Cap, Dot, Theme, Day, Device, Hour, MainWindow, Page, Setting, SetupStep, Sheet, Shelf};
+use crate::{link, perf, touch as finger, update, App, Cap, Dot, Theme, Day, Device, Hour, MainWindow, Notice, Page, Setting, SetupStep, Sheet, Shelf};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use slint::{Color, ComponentHandle, Global, Image, Model, ModelRc, Timer, TimerMode, VecModel};
@@ -81,6 +81,13 @@ struct Playing { name: String, seek: bool }
 /// The songs heard from playlists that Spotify made itself. It does not tell apps what is in them.
 type Found = HashMap<String, Vec<Song>>;
 /// A call that rings or runs.
+#[derive(serde::Deserialize, Default)]
+#[serde(default)]
+struct Unread { key: String, from: String, app: String, title: String, text: String, at: i64 }
+/// How long ago, in milliseconds, as short as it is said.
+fn ago(ms: i64) -> String {
+    match ms / 60_000 { m if m < 1 => "now".into(), m if m < 60 => format!("{m} min"), m if m < 24 * 60 => format!("{} hr", m / 60), m if m < 48 * 60 => "yesterday".into(), m => format!("{} days", m / 1440) }
+}
 struct Call { key: String, running: bool, since: Instant }
 
 /// The last library seen, so the home page is full the moment the screen lights.
@@ -168,6 +175,8 @@ pub struct State {
 
     call: Option<Call>,
     note: Option<String>,
+    /// what waits on the phone, only as long as the phone is there, and the pictures of the apps it is from
+    waiting_notes: Vec<Unread>, note_icons: HashMap<String, Option<Image>>, note_keys: Vec<String>, notes_known: bool,
     confirm: Option<(String, Instant)>,
     held: Option<(u8, Instant)>,
     top_down: Option<Instant>,
@@ -931,6 +940,7 @@ impl State {
         self.on(|a| { a.set_page(p); a.set_quick(false); a.set_setting_edit(false); a.set_player_sel("".into()); });
         if p == Page::Search && self.on(|a| a.get_query().is_empty()) == Some(true) { self.type_here(); } else { self.put_away(); }
         match p {
+            Page::Notes => { self.on(|a| a.set_notice_open(-1)); self.show_notes(); self.ask_notes(); }
             Page::Weather => self.show_weather(),
             Page::Library => self.show_tab(self.tab()),
             Page::Settings => self.show_settings(),
@@ -950,6 +960,7 @@ impl State {
         if player && self.on(|a| !a.get_player_sel().is_empty()) == Some(true) { self.on(|a| a.set_player_sel("".into())); return; }
         if !player && self.on(|a| a.get_keyboard()) == Some(true) { return self.put_away(); }
         if !player && page == Page::Settings && self.on(|a| a.get_setting_edit()) == Some(true) { self.on(|a| a.set_setting_edit(false)); return; }
+        if !player && page == Page::Notes && self.on(|a| a.get_notice_open() >= 0) == Some(true) { self.on(|a| a.set_notice_open(-1)); return self.settle(); }
         if player && lyr { self.on(|a| a.set_lyrics_open(false)); return; }
         if player { self.on(|a| a.set_player_open(false)); return; }
         if page == Page::Setup { return self.skip_link(); }
@@ -1027,6 +1038,10 @@ impl State {
             (_, Page::Library) => { self.on(|a| a.set_grid_sel(step(a.get_grid_sel(), -4, a.get_grid_count()))); }
             (_, Page::Detail) => { self.on(|a| a.set_track_sel(step(a.get_track_sel(), -3, a.get_track_count()))); }
             (_, Page::Search) => { self.on(|a| a.set_result_sel(step(a.get_result_sel(), -1, a.get_result_count()))); }
+            (_, Page::Notes) => { self.on(|a| {
+                let to = step(a.get_notice_sel(), 0, a.get_notices().row_count() as i32);
+                a.set_notice_sel(to); if a.get_notice_open() >= 0 { a.set_notice_open(to); }
+            }); }
             (_, Page::Settings) if self.on(|a| a.get_setting_edit()) == Some(true) => { let i = self.on(|a| a.get_setting_sel()).unwrap_or(0); self.pick_setting(i as usize, n) }
             (_, Page::Settings) => { self.on(|a| a.set_setting_sel(step(a.get_setting_sel(), 0, a.get_settings().row_count() as i32))); }
             _ => {}
@@ -1055,6 +1070,7 @@ impl State {
                 (Sheet::None, Page::Library) if tab < 3 => { let v = see("grid"); let n = a.get_grid_count(); if !near(a.get_grid_sel(), n, v) { return false; } a.set_grid_sel(last(v.0, n)); }
                 (Sheet::None, Page::Library | Page::Detail) => { let v = see("tracks"); let n = a.get_track_count(); if !near(a.get_track_sel(), n, v) { return false; } a.set_track_sel(last(v.0, n)); }
                 (Sheet::None, Page::Search) => { let v = see("results"); let n = a.get_result_count(); if !near(a.get_result_sel(), n, v) { return false; } a.set_result_sel(last(v.0, n)); }
+                (Sheet::None, Page::Notes) => { let v = see("notices"); let n = a.get_notices().row_count() as i32; if a.get_notice_open() >= 0 || !near(a.get_notice_sel(), n, v) { return false; } a.set_notice_sel(last(v.0, n)); }
                 (Sheet::None, Page::Settings) => { let v = see("settings"); let n = a.get_settings().row_count() as i32; if !near(a.get_setting_sel(), n, v) { return false; } a.set_setting_sel(last(v.0, n)); }
                 _ => return false,
             }
@@ -1097,6 +1113,7 @@ impl State {
             (_, Page::Library) if self.tab() < 3 => { let i = self.on(|a| a.get_grid_sel()).unwrap_or(0) as usize; let u = self.grid.items.borrow().get(i).map(|i| i.uri.clone()); if let Some(u) = u { self.open_uri(&u) } }
             (_, Page::Library | Page::Detail) => match self.on(|a| a.get_track_sel()).unwrap_or(0) { -3 => self.play_open(false), -2 => self.play_open(true), -1 => self.save_open(), i => self.play_track(i as usize) },
             (_, Page::Search) if self.on(|a| a.get_result_sel()).unwrap_or(-1) < 0 => self.type_here(),
+            (_, Page::Notes) => { let i = self.on(|a| if a.get_notice_open() >= 0 { -1 } else { a.get_notice_sel() }).unwrap_or(-1); self.read_note(i); }
             (_, Page::Weather) => if self.on(|a| a.get_temp().is_empty()) == Some(true) { self.begin_entry() } else { self.play_pause() },
             (_, Page::Search) => { let u = self.on(|a| a.get_results().row_data(a.get_result_sel().max(0) as usize).map(|c| c.uri.to_string())).flatten(); if let Some(u) = u { self.open_uri(&u) } }
             (_, Page::Settings) => {
@@ -1388,7 +1405,9 @@ impl State {
 
     /// Once a second.
     fn second(&mut self) {
+        let was = self.on(|a| a.get_clock());
         self.show_clock();
+        if self.page() == Page::Notes && self.on(|a| a.get_clock()) != was { self.show_notes(); }
         if self.online {
             let due: Vec<&'static str> = self.again.iter().filter(|(_, t)| **t <= Instant::now()).map(|(k, _)| *k).collect();
             for k in due {
@@ -1442,7 +1461,9 @@ impl State {
             BtEvent::AppGone => {
                 (self.side.app, self.side.app_online, self.side.player, self.side.liked, self.side.queue) = (false, false, None, None, false);
                 self.call = None; self.show_call("");
-                self.on(|a| { a.set_app_on(false); a.set_phone_battery(-1); });
+                self.waiting_notes.clear(); self.notes_known = false;
+                self.on(|a| { a.set_app_on(false); a.set_phone_battery(-1); a.set_notice_count(0); a.set_notice_open(-1); });
+                self.show_notes();
                 self.check_online();
             }
             BtEvent::Status(on, battery) => if self.side.app { self.on(|a| a.set_phone_on(true)); } else { self.on(|a| { a.set_phone_on(on); a.set_phone_battery(battery.map_or(-1, i32::from)); }); }
@@ -1507,6 +1528,8 @@ impl State {
                 });
                 self.later("note", 7000, State::hide_note);
             },
+            // something came or went. The list itself is asked for once somebody looks at it
+            "notes" => { self.on(|a| a.set_notice_count(v["count"].as_i64().unwrap_or(0) as i32)); if self.page() == Page::Notes { self.ask_notes(); } }
             "note.gone" => if self.note.as_deref() == Some(&text("key")) { self.hide_note(); },
             "call" => {
                 let (key, running) = (text("key"), v["running"] == true);
@@ -1520,6 +1543,53 @@ impl State {
             _ => {}
         }
     }
+    // ---- the page with all that waits on the phone -------------------------------------------
+
+    /// None of it is written down here or logged, and it goes with the connection.
+    fn ask_notes(&mut self) {
+        if !self.side.app { return; }
+        self.job(|| {
+            let r = crate::net::json("notes", json!({}), 8);
+            ui(move |s| match r {
+                Ok(v) => {
+                    s.notes_known = v.is_array();
+                    s.waiting_notes = serde_json::from_value(v).unwrap_or_default();
+                    let mut from: Vec<String> = s.waiting_notes.iter().map(|n| n.from.clone()).filter(|f| !s.note_icons.contains_key(f)).collect();
+                    from.sort(); from.dedup();
+                    for f in from {
+                        s.note_icons.insert(f.clone(), None);
+                        s.job(move || { let b = crate::net::bytes("notes.icon", json!({ "from": f }), 8).ok().and_then(|b| crate::art::icon(&b)); ui(move |s| if let Some(i) = b { s.note_icons.insert(f, Some(Image::from_rgba8(i))); s.show_notes(); } else { s.note_icons.remove(&f); }) });
+                    }
+                    s.show_notes();
+                }
+                Err(e) => eprintln!("notifications: {e}"),
+            });
+        });
+    }
+    /// What the knob is on, and what is being read, stay that when others come or go.
+    fn show_notes(&mut self) {
+        let now = jiff::Timestamp::now().as_millisecond();
+        let note = if !self.side.app { "Your phone isn't connected" } else if self.notes_known { "No unread notifications" } else { "To see them here, open ThingRevived on your phone and press Fix beside Notification access" };
+        let rows: Vec<Notice> = self.waiting_notes.iter().map(|n| {
+            let icon = self.note_icons.get(&n.from).cloned().flatten();
+            Notice { app: n.app.as_str().into(), title: n.title.as_str().into(), text: n.text.as_str().into(), time: ago(now - n.at).into(), has_icon: icon.is_some(), icon: icon.unwrap_or_default() }
+        }).collect();
+        let keys: Vec<String> = self.waiting_notes.iter().map(|n| n.key.clone()).collect();
+        let was = std::mem::replace(&mut self.note_keys, keys);
+        let place = |i: i32| usize::try_from(i).ok().and_then(|i| was.get(i)).and_then(|k| self.note_keys.iter().position(|x| x == k)).map(|i| i as i32);
+        self.on(|a| {
+            let (sel, open) = (a.get_notice_sel(), a.get_notice_open());
+            a.set_notice_note(note.into());
+            if a.get_notices().row_count() != rows.len() || !a.get_notices().iter().eq(rows.iter().cloned()) { a.set_notices(ModelRc::new(VecModel::from(rows))); }
+            if self.side.app { a.set_notice_count(self.note_keys.len() as i32); }
+            a.set_notice_sel(place(sel).unwrap_or(sel).clamp(0, (self.note_keys.len() as i32 - 1).max(0)));
+            a.set_notice_open(place(open).unwrap_or(-1));
+        });
+        self.settle();
+    }
+    /// -1 goes back to the list.
+    fn read_note(&mut self, i: i32) { self.on(|a| { if i >= 0 { a.set_notice_sel(i); } a.set_notice_open(if (i as usize) < a.get_notices().row_count() { i } else { -1 }); }); }
+
     fn hide_note(&mut self) { self.note = None; self.on(|a| a.set_note_shown(false)); }
     /// "ringing" shows both buttons, "running" the one to hang up, and "" none of it.
     fn show_call(&self, how: &str) { let on = self.call.as_ref().is_some_and(|c| c.running); self.on(|a| { a.set_call(how.into()); a.set_on_call(on); }); }
@@ -1858,7 +1928,7 @@ pub fn start(w: &MainWindow, bluetooth: bool) {
         side: BtSide::default(), sp: Playback::default(), sp_clock: Clock::default(), hold: None, shown_song: String::new(), shown_art: String::new(), online: false,
         cache: load("library.json"), heard: load("heard.json"), tabs: Default::default(), grid: Grid::new(&art, vec![]), liked: Songs::new(&art, true, vec![], ""), liked_next: None, liked_loaded: false,
         songs: Songs::new(&art, false, vec![], ""), queue: Songs::new(&art, true, vec![], ""), open: None, trail: vec![], generation: 0, results: vec![], places: vec![], entry: false, devices: vec![], waiting: None,
-        lyrics: None, lyrics_key: String::new(), lyrics_busy: false, lyrics_none: false, lyrics_tries: 0, lyrics_turn: Default::default(), lyrics_work: workers(2, "lyrics"), call: None, note: None, keys: Keys::default(), caps: vec![], typed: false, cursor: 0, way: vec![], gliding: false, words: None, guesses: vec![], last_word: None, touched_shelf: None, widths: vec![], in_view: HashMap::new(), found: load("found.json"), repairs: false, show_perf: false, update: Default::default(), confirm: None, held: None, top_down: None, touched: Instant::now(), sleep: None, log_perf: std::env::var_os("THINGREVIVED_LOG_FRAMES").is_some(), shelves: vec![], top_shelf: 0, screen: device::Screen::default(), weather: Weather::default(), pressed: false, again: HashMap::new(), timers: HashMap::new(), art,
+        lyrics: None, lyrics_key: String::new(), lyrics_busy: false, lyrics_none: false, lyrics_tries: 0, lyrics_turn: Default::default(), lyrics_work: workers(2, "lyrics"), call: None, note: None, waiting_notes: vec![], note_icons: HashMap::new(), note_keys: vec![], notes_known: false, keys: Keys::default(), caps: vec![], typed: false, cursor: 0, way: vec![], gliding: false, words: None, guesses: vec![], last_word: None, touched_shelf: None, widths: vec![], in_view: HashMap::new(), found: load("found.json"), repairs: false, show_perf: false, update: Default::default(), confirm: None, held: None, top_down: None, touched: Instant::now(), sleep: None, log_perf: std::env::var_os("THINGREVIVED_LOG_FRAMES").is_some(), shelves: vec![], top_shelf: 0, screen: device::Screen::default(), weather: Weather::default(), pressed: false, again: HashMap::new(), timers: HashMap::new(), art,
     };
     let (a, b) = (w.as_weak(), w.as_weak());
     finger::home(
@@ -1951,12 +2021,18 @@ fn wire(a: &App) {
     a.on_show_bluetooth(|| touch(|s| { if let Some(b) = &s.bt { b.discoverable(true); } s.step(SetupStep::Bluetooth) }));
     a.on_do_call(|i| touch(|s| s.do_call(i)));
     a.on_hide_note(|| touch(State::hide_note));
+    a.on_read_notice(|i| touch(|s| s.read_note(i)));
     a.on_skip_link(|| touch(State::skip_link));
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_notification_says_how_old_it_is() {
+        let m = 60_000;
+        for (ms, says) in [(-5000, "now"), (59_999, "now"), (m, "1 min"), (59 * m, "59 min"), (60 * m, "1 hr"), (23 * 60 * m, "23 hr"), (24 * 60 * m, "yesterday"), (48 * 60 * m, "2 days")] { assert_eq!(ago(ms), says); }
+    }
     #[test]
     fn clock_runs_and_stops() {
         let mut c = Clock::default();

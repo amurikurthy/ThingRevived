@@ -35,8 +35,8 @@ import org.json.JSONObject;
 import thing.revived.core.Link;
 
 /**
- * Notification access. It gives three things: the player that is on, calls, and the notifications of the
- * apps that were chosen. What they say goes to the Car Thing and nowhere else, and is never written down.
+ * Notification access. It gives four things: the player that is on, calls, pop-ups from the apps that were
+ * chosen, and a page with all that waits on the phone. What they say goes to the Car Thing and nowhere else, and is never written down.
  */
 public final class Notes extends NotificationListenerService {
     static volatile Notes now;
@@ -67,6 +67,8 @@ public final class Notes extends NotificationListenerService {
         main.post(() -> {
             told = "";
             tellPlayer();
+            counted = "";
+            counted();
             try { for (StatusBarNotification s : getActiveNotifications()) if (isCall(s.getNotification())) call(s); } catch (RuntimeException e) { /* not connected yet */ }
         });
     }
@@ -212,6 +214,7 @@ public final class Notes extends NotificationListenerService {
     @Override public void onNotificationPosted(StatusBarNotification s, RankingMap map) {
         Notification n = s.getNotification();
         if (isCall(n)) { call(s); return; }
+        counted();
         Hub h = Hub.of(this);
         if (h.link == null || s.getPackageName().equals(getPackageName()) || !h.apps().contains(s.getPackageName())) return;
         if (s.isOngoing() || (n.flags & (Notification.FLAG_GROUP_SUMMARY | Notification.FLAG_LOCAL_ONLY)) != 0 || n.extras.containsKey(Notification.EXTRA_MEDIA_SESSION)) return;
@@ -225,23 +228,75 @@ public final class Notes extends NotificationListenerService {
         if (h.flag("hide_text", false)) text = "";
         try {
             JSONObject o = new JSONObject().put("news", "note").put("key", s.getKey()).put("app", name(s.getPackageName())).put("title", title.isEmpty() ? name(s.getPackageName()) : cut(title, 60)).put("text", cut(text, 120));
-            h.tell(new Link.Message(o, icon(s.getPackageName())));
+            h.tell(new Link.Message(o, icon(s.getPackageName(), 50)));
         } catch (JSONException e) { throw new AssertionError(e); }
     }
     @Override public void onNotificationRemoved(StatusBarNotification s) {
+        counted();
         try {
             if (calls.remove(s.getKey()) != null) Hub.of(this).tell(new JSONObject().put("news", "call.gone").put("key", s.getKey()));
             else if (shown.remove(s.getKey()) != null) Hub.of(this).tell(new JSONObject().put("news", "note.gone").put("key", s.getKey()));
         } catch (JSONException e) { throw new AssertionError(e); }
     }
+    /** Several often come or go together. The Car Thing asks for the list itself once its page is open. */
+    private void counted() { main.removeCallbacks(count); main.postDelayed(count, 400); }
+    private String counted = "";
+    private final Runnable count = () -> {
+        Hub h = Hub.of(this);
+        JSONArray a = h.link == null ? null : all();
+        // a player or a download changes its own notification all the time, which is nothing new here
+        if (a == null || a.toString().equals(counted)) return;
+        counted = a.toString();
+        try { h.tell(new JSONObject().put("news", "notes").put("count", a.length())); } catch (JSONException e) { throw new AssertionError(e); }
+    };
+    /**
+     * What waits on the phone, newest first, from every app, whether it may pop up or not. Left out is what only
+     * says that something is running: music, a call, a download. A summary counts if there is nothing under it.
+     */
+    private List<StatusBarNotification> waiting() {
+        List<StatusBarNotification> l = new ArrayList<>();
+        StatusBarNotification[] all;
+        try { all = getActiveNotifications(); } catch (RuntimeException e) { return l; /* not connected yet */ }
+        if (all == null) return l;
+        java.util.Set<String> groups = new java.util.HashSet<>();
+        for (StatusBarNotification s : all) if ((s.getNotification().flags & Notification.FLAG_GROUP_SUMMARY) == 0) groups.add(s.getGroupKey());
+        for (StatusBarNotification s : all) {
+            Notification n = s.getNotification();
+            if (s.getPackageName().equals(getPackageName()) || s.isOngoing() || (n.flags & Notification.FLAG_FOREGROUND_SERVICE) != 0 || isCall(n) || n.extras.containsKey(Notification.EXTRA_MEDIA_SESSION)) continue;
+            if ((n.flags & Notification.FLAG_GROUP_SUMMARY) != 0 && groups.contains(s.getGroupKey())) continue;
+            if (text(n.extras, Notification.EXTRA_TITLE).isEmpty() && said(n.extras).isEmpty()) continue;
+            l.add(s);
+        }
+        l.sort((a, b) -> Long.compare(b.getPostTime(), a.getPostTime()));
+        return l.size() > 60 ? l.subList(0, 60) : l;
+    }
+    /** The long form where there is one: the whole mail, or its lines. */
+    private static String said(Bundle b) {
+        String whole = text(b, Notification.EXTRA_BIG_TEXT);
+        CharSequence[] lines = b.getCharSequenceArray(Notification.EXTRA_TEXT_LINES);
+        return !whole.isEmpty() ? whole : lines != null && lines.length > 0 ? String.join(". ", lines) : text(b, Notification.EXTRA_TEXT);
+    }
+    JSONArray all() {
+        JSONArray a = new JSONArray();
+        boolean hide = Hub.of(this).flag("hide_text", false);
+        try {
+            for (StatusBarNotification s : waiting()) {
+                String app = name(s.getPackageName()), title = text(s.getNotification().extras, Notification.EXTRA_TITLE);
+                a.put(new JSONObject().put("key", s.getKey()).put("from", s.getPackageName()).put("app", app).put("title", title.isEmpty() ? app : cut(title, 120)).put("text", hide ? "" : cut(said(s.getNotification().extras), 600)).put("at", s.getPostTime()));
+            }
+        } catch (JSONException e) { throw new AssertionError(e); }
+        return a;
+    }
+    /** Only for an app that something waits from. */
+    byte[] iconOf(String pkg) { for (StatusBarNotification s : waiting()) if (s.getPackageName().equals(pkg)) return icon(pkg, 56); return Link.Message.NONE; }
     private static String text(Bundle b, String k) { CharSequence c = b.getCharSequence(k); return c == null ? "" : c.toString().trim(); }
     private static String cut(String s, int n) { s = s.replaceAll("\\s+", " "); return s.codePointCount(0, s.length()) <= n ? s : s.substring(0, s.offsetByCodePoints(0, n)) + "…"; }
     private String name(String pkg) { try { return getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(pkg, 0)).toString(); } catch (android.content.pm.PackageManager.NameNotFoundException e) { return ""; } }
-    private byte[] icon(String pkg) {
+    private byte[] icon(String pkg, int size) {
         try {
             Drawable d = getPackageManager().getApplicationIcon(pkg);
-            Bitmap b = Bitmap.createBitmap(45, 45, Bitmap.Config.ARGB_8888);
-            d.setBounds(0, 0, 45, 45);
+            Bitmap b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+            d.setBounds(0, 0, size, size);
             d.draw(new Canvas(b));
             ByteArrayOutputStream o = new ByteArrayOutputStream();
             b.compress(Bitmap.CompressFormat.PNG, 100, o);

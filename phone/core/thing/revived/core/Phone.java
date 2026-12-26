@@ -27,6 +27,11 @@ public interface Phone {
     /** What comes next in the phone's own player, as [{"id", "title", "artist"}]. */
     JSONArray upNext();
 
+    /** What waits in the phone's notifications, as [{"key", "from", "app", "title", "text", "at"}], or null without access to them. */
+    JSONArray notes();
+    /** The picture of an app that something in them is from. */
+    byte[] noteIcon(String app);
+
     /** The Car Thing's system that this app brought along: {"version", "layout", "size"}, or null. */
     JSONObject car();
     /** A piece of it. */

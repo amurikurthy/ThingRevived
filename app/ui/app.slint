@@ -1,14 +1,15 @@
-import { App, Theme, Icon, Icons, IconButton, Pill, Page, Sheet, SetupStep, Card, Shelf, Track, Device, Setting, Day, Hour, Cap, Dot } from "common.slint";
-import { HomeView, LibraryView, DetailView, SearchView, WeatherView, SettingsView, Keyboard } from "browse.slint";
+import { App, Theme, Icon, Icons, IconButton, Pill, Page, Sheet, SetupStep, Card, Shelf, Track, Device, Notice, Setting, Day, Hour, Cap, Dot } from "common.slint";
+import { HomeView, LibraryView, DetailView, SearchView, NotesView, WeatherView, SettingsView, Keyboard } from "browse.slint";
 import { PlayerView, MiniPlayer, Sheets, Saver } from "player.slint";
-export { App, Theme, Page, Sheet, SetupStep, Card, Shelf, Track, Device, Setting, Day, Hour, Cap, Dot }
+export { App, Theme, Page, Sheet, SetupStep, Card, Shelf, Track, Device, Notice, Setting, Day, Hour, Cap, Dot }
 
 component RailButton inherits Rectangle {
-  in property <image> icon; in property <bool> on; callback clicked;
+  in property <image> icon; in property <bool> on; in property <bool> dot; callback clicked;
   // two pictures, since coloring one anew for every step of a fade costs more than the rest of the page
   Icon { source: root.icon; size: 30px; tone: Theme.dim; visible: !root.on; }
   Icon { source: root.icon; size: 30px; tone: Theme.accent; visible: root.on; }
   Rectangle { x: 0px; width: 4px; height: root.on ? 34px : 0px; border-radius: 2px; background: Theme.accent; animate height { duration: Theme.move; easing: ease-out; } }
+  if root.dot: Rectangle { x: root.width / 2 + 7px; y: root.height / 2 - 15px; width: 9px; height: 9px; border-radius: 4.5px; background: Theme.accent; }
   TouchArea { clicked => { App.knob-mode = false; root.clicked(); } }
 }
 
@@ -121,12 +122,13 @@ export component MainWindow inherits Window {
     visible: !root.covered && !root.clock;
     Rectangle {
       x: 0px; width: 60px; background: #121212;
-      property <length> step: min(76px, (root.height - 16px) / 5);
+      property <length> step: min(76px, (root.height - 16px) / 6);
       for b[i] in [
         { icon: @image-url("icons/home.svg"), page: Page.home }, { icon: @image-url("icons/search.svg"), page: Page.search }, { icon: @image-url("icons/library.svg"), page: Page.library },
-        { icon: @image-url("icons/weather.svg"), page: Page.weather }, { icon: @image-url("icons/settings.svg"), page: Page.settings }
+        { icon: @image-url("icons/bell.svg"), page: Page.notes }, { icon: @image-url("icons/weather.svg"), page: Page.weather }, { icon: @image-url("icons/settings.svg"), page: Page.settings }
       ]: RailButton {
         x: 0px; width: 60px; y: 8px + i * parent.step; height: parent.step; icon: b.icon;
+        dot: b.page == Page.notes && App.notice-count > 0;
         on: App.page == b.page || (b.page == Page.library && App.page == Page.detail); clicked => { App.go(b.page); }
       }
     }
@@ -137,6 +139,7 @@ export component MainWindow inherits Window {
       Slide { width: 100%; height: parent.height - 48px; on: App.page == Page.library; LibraryView { width: 100%; height: 100%; } }
       Slide { width: 100%; height: parent.height - 48px; on: App.page == Page.detail; DetailView { width: 100%; height: 100%; } }
       Slide { width: 100%; height: parent.height - 48px; on: App.page == Page.search; SearchView { width: 100%; height: 100%; covered: keyboard.height - 60px; } }
+      Slide { width: 100%; height: parent.height - 48px; on: App.page == Page.notes; NotesView { width: 100%; height: 100%; } }
       Slide { width: 100%; height: parent.height - 48px; on: App.page == Page.weather; WeatherView { width: 100%; height: 100%; } }
       Slide { width: 100%; height: parent.height - 48px; on: App.page == Page.settings; SettingsView { width: 100%; height: 100%; } }
     }

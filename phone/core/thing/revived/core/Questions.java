@@ -35,6 +35,8 @@ public final class Questions {
                     case "weather": return value(new JSONObject(get(weather(with), 20).text()));
                     case "town": return value(new JSONObject(get(phone.base("GEO", "https://geocoding-api.open-meteo.com") + "/v1/search?count=8&name=" + Http.encode(with.getString("name")), 12).text()));
                     case "player.queue": return value(phone.upNext());
+                    case "notes": { JSONArray a = phone.notes(); return value(a == null ? JSONObject.NULL : a); }
+                    case "notes.icon": return picture(phone.noteIcon(with.getString("from")));
                     case "update.part": return picture(update(with));
                     case "call": phone.call(with.getString("key"), with.getString("do")); return value(true);
                     default: throw new Trouble("unknown");

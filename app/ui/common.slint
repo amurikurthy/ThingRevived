@@ -8,13 +8,15 @@ export struct Shelf { title: string, cards: [Card] }
 export struct Track { uri: string, title: string, artist: string, time: string, art: image, has-art: bool, current: bool }
 export struct Device { id: string, name: string, kind: string, active: bool }
 export struct Setting { key: string, title: string, note: string, value: string, kind: string, on: bool }
+// One that waits on the phone.
+export struct Notice { app: string, title: string, text: string, time: string, icon: image, has-icon: bool }
 export struct Day { name: string, icon: string, high: string, low: string, rain: string }
 export struct Hour { time: string, icon: string, temp: string, rain: string }
 // A key of the keyboard. Places are in keys: ten to a row.
 export struct Dot { x: float, y: float }
 export struct Cap { label: string, hint: string, kind: string, x: float, w: float, row: int }
 
-export enum Page { setup, home, search, library, detail, weather, settings }
+export enum Page { setup, home, search, library, detail, notes, weather, settings }
 export enum Sheet { none, queue, devices, saver }
 export enum SetupStep { bluetooth, confirm, connecting, link }
 
@@ -139,6 +141,11 @@ export global App {
 
   in-out property <[Setting]> settings;
   in-out property <int> setting-sel;
+  in-out property <[Notice]> notices;
+  in-out property <int> notice-count;     // on the phone, also while the page is closed
+  in-out property <int> notice-sel;
+  in-out property <int> notice-open: -1;  // the one being read
+  in-out property <string> notice-note;
   in-out property <bool> setting-edit;     // the knob holds the value of the selected row
   in-out property <bool> quick;            // the panel that comes down from the top
   in-out property <int> quick-sel;
@@ -229,6 +236,7 @@ export global App {
   callback tracks-near-end();
   callback pick-device(string);
   callback pick-setting(int, int);
+  callback read-notice(int);
   callback key-touch(int, float, float); // 0 down, 1 moved, 2 up, 3 never mind; the place in keys and rows
   callback clear-query();
   pure callback cut(string, int) -> string;
