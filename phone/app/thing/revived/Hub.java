@@ -192,12 +192,14 @@ public final class Hub extends Application implements Phone {
      * and the lyrics show up without anyone touching the phone. Its service is tried first, which shows
      * nothing on the phone; the app itself opens only if that brought no player.
      */
-    void getSpotifyReady() {
+    void getSpotifyReady() { getSpotifyReady(false); }
+    /** `behind`: it plays on another device, and what this phone has of it, if anything, is an older song. */
+    void getSpotifyReady(boolean behind) {
         if (!flag("wake_spotify", true) || !installed(SPOTIFY) || System.currentTimeMillis() - woken < 10 * 60_000) return;
         Handler h = new Handler(Looper.getMainLooper());
         h.postDelayed(() -> {
             Notes n = Notes.now;
-            if (link == null || n == null || n.has(SPOTIFY) || n.anythingPlays()) return;
+            if (link == null || n == null || n.anythingPlays() || (!behind && n.has(SPOTIFY))) return;
             woken = System.currentTimeMillis();
             Runnable let = bindSpotify();
             h.postDelayed(() -> { Notes x = Notes.now; if (link != null && x != null && !x.has(SPOTIFY) && !x.anythingPlays()) wakeSpotify(true); }, 5000);

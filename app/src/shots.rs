@@ -643,7 +643,26 @@ pub fn run() {
         r.check("nothing left", |a| a.get_notices().row_count() == 0 && a.get_notice_count() == 0 && a.get_notice_note() == "No unread notifications");
         phone(json!({"set": {"notes": null}})); phone(json!({"news": "notes", "count": 0}));
         r.check("without access it says what to press", |a| a.get_notice_note().contains("Fix"));
-        r.a().invoke_go(Page::Home); r.a().set_player_open(true);
+        r.a().invoke_go(Page::Home); r.a().set_player_open(true); r.run(600);
+        // a song on another device. At first Spotify on the phone is asleep
+        if !r.a().get_playing() { r.touch("play"); }
+        phone(json!({"news": "playing", "title": ""}));
+        r.run(4500);
+        r.check("the phone is asked to wake Spotify", |_| phone(json!({"set": {}})).contains(r#""news":"silent""#));
+        let away = |title: &str, on: bool, at: u32| phone(json!({"news": "playing", "app": "Spotify", "title": title, "artist": "Ada Fenn", "album": "Field Days", "length": 214_000, "on": on, "away": true, "seek": true, "at": at, "cover": 0}));
+        away("Paper Lanterns", true, 41_000);
+        r.touch("lyrics");
+        r.check("lyrics for a song on another device", |a| a.get_lyrics_open() && a.get_lyrics_synced() && a.get_line_count() == 14 && a.get_line() >= 5);
+        let was = r.a().get_line();
+        r.check("and they move on", |a| a.get_line() > was);
+        r.input(Input::Back); r.run(600);
+        r.touch("play");
+        r.check("a pause here stops them", |a| !a.get_playing() && phone(json!({"set": {}})).contains(r#""do":"elsewhere""#));
+        r.touch("lyrics"); r.run(900);
+        let was = r.a().get_line(); r.run(9000);
+        r.check("until it plays again", |a| a.get_line() == was);
+        r.input(Input::Back); r.run(600); r.touch("play");
+        r.check("and the player goes on", |a| a.get_playing());
         phone(json!({"news": "call", "key": "c1", "app": "Phone", "name": "Rook Wren", "running": false}));
         r.check("a call rings", |a| a.get_call() == "ringing");
         press(&r);

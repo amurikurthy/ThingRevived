@@ -265,6 +265,47 @@ public class AppTest {
         t = after(() -> f.executeOnPlaybackStateChanged(m.getPlaybackState()));
         assertTrue(t, t.contains("\"on\":false") && t.contains("\"at\":62000"));
     }
+    /** Spotify, as far as is known: on another device it says that it is paused, at a place that stands still. */
+    @Test public void elsewhere() throws Exception {
+        app("com.spotify.music", "Spotify");
+        connect();
+        Notes n = Robolectric.buildService(Notes.class).create().get(); Notes.now = n;
+        android.media.session.MediaController m = new android.media.session.MediaController(hub(), new android.media.session.MediaSession(hub(), "x").getSessionToken());
+        org.robolectric.shadows.ShadowMediaController f = Shadows.shadowOf(m);
+        f.setPackageName("com.spotify.music");
+        java.util.function.IntFunction<android.media.session.MediaController.PlaybackInfo> info = t -> org.robolectric.shadows.PlaybackInfoBuilder.newBuilder().setVolumeType(t).setVolumeControl(2).setMaxVolume(10).setCurrentVolume(5).setAudioAttributes(new android.media.AudioAttributes.Builder().build()).build();
+        java.util.function.BiConsumer<String, Integer> song = (t, s) -> f.setMetadata(new android.media.MediaMetadata.Builder().putString("android.media.metadata.TITLE", t).putString("android.media.metadata.ARTIST", "Rook").putLong("android.media.metadata.DURATION", s * 1000L).build());
+        java.util.function.BiConsumer<Integer, Integer> state = (s, at) -> f.setPlaybackState(new android.media.session.PlaybackState.Builder().setState(s, at, s == 3 ? 1f : 0f, android.os.SystemClock.elapsedRealtime()).build());
+        Runnable changed = () -> f.executeOnPlaybackStateChanged(m.getPlaybackState());
+        song.accept("Glasshouse", 187); state.accept(3, 60000); f.setPlaybackInfo(info.apply(1));
+        Shadows.shadowOf(hub().getSystemService(android.media.session.MediaSessionManager.class)).addController(m);
+        String t = after(n::onListenerConnected);
+        assertTrue(t, t.contains("\"away\":false") && t.contains("\"on\":true"));
+        // it moves to a speaker: paused first, then away
+        state.accept(2, 60200); t = after(changed);
+        assertTrue(t, t.contains("\"on\":false"));
+        f.setPlaybackInfo(info.apply(2)); t = after(changed);
+        assertTrue(t, t.contains("\"away\":true") && t.contains("\"on\":true") && t.contains("\"at\":602"));
+        // paused here, and it stays so
+        t = after(() -> { try { n.player(new org.json.JSONObject("{\"do\":\"elsewhere\",\"on\":false,\"ms\":70000}")); } catch (org.json.JSONException e) { throw new AssertionError(e); } });
+        assertTrue(t, t.contains("\"on\":false") && t.contains("\"at\":70000"));
+        // the next song starts when it comes up, though the place still says where the last one was
+        song.accept("Harbour Lights", 20); t = after(() -> f.executeOnMetadataChanged(m.getMetadata()));
+        assertTrue(t, t.contains("Harbour Lights") && t.contains("\"on\":true") && t.matches("(?s).*\"at\":\\d{1,3}\\D.*"));
+        // no other song comes, so it has ended
+        heard.clear(); Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(27)); Thread.sleep(250); t = String.join("\n", heard);
+        assertTrue(t, t.contains("\"on\":false") && t.contains("\"at\":20000"));
+        // the phone app starts while a song is already on elsewhere: named, with its place as given
+        Notes b = Robolectric.buildService(Notes.class).create().get(); Notes.now = b; song.accept("Glasshouse", 187); state.accept(2, 30000);
+        t = after(b::onListenerConnected);
+        assertTrue(t, t.contains("Glasshouse") && t.contains("\"on\":false") && t.contains("\"at\":30000"));
+        // a player that says it right is taken at its word
+        state.accept(3, 90000); t = after(changed);
+        assertTrue(t, t.contains("\"on\":true") && t.contains("\"at\":900"));
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(20));
+        state.accept(2, 110000); t = after(changed);
+        assertTrue(t, t.contains("\"on\":false") && t.contains("\"at\":110000"));
+    }
     @Test public void pictures() throws Exception {
         Bitmap b = Bitmap.createBitmap(1200, 900, Bitmap.Config.ARGB_8888); b.eraseColor(0xFFCC3322);
         ByteArrayOutputStream o = new ByteArrayOutputStream(); b.compress(Bitmap.CompressFormat.PNG, 100, o);

@@ -32,6 +32,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+import thing.revived.core.Elsewhere;
 import thing.revived.core.Link;
 
 /**
@@ -80,6 +81,7 @@ public final class Notes extends NotificationListenerService {
         @Override public void onPlaybackStateChanged(PlaybackState s) { soon(); }
         @Override public void onQueueChanged(List<MediaSession.QueueItem> q) { soon(); }
         @Override public void onSessionDestroyed() { soon(); }
+        @Override public void onAudioInfoChanged(MediaController.PlaybackInfo i) { soon(); }
     };
     private final Runnable tell = this::tellPlayer;
     /** Players change several things at once. */
@@ -94,30 +96,54 @@ public final class Notes extends NotificationListenerService {
     private static boolean plays(MediaController c) { PlaybackState s = c.getPlaybackState(); return s != null && (s.getState() == PlaybackState.STATE_PLAYING || s.getState() == PlaybackState.STATE_BUFFERING); }
     private static String title(MediaController c) { MediaMetadata m = c.getMetadata(); String t = m == null ? null : m.getString(MediaMetadata.METADATA_KEY_TITLE); return t == null ? "" : t; }
     boolean anythingPlays() { return players.stream().anyMatch(Notes::plays); }
+    /** Whether it plays on a speaker, a computer or anything else than this phone. */
+    private static boolean away(MediaController c) { MediaController.PlaybackInfo i = c.getPlaybackInfo(); return i != null && i.getPlaybackType() == MediaController.PlaybackInfo.PLAYBACK_TYPE_REMOTE; }
+    private final Map<String, Elsewhere> times = new ConcurrentHashMap<>();
+    private static long at(MediaController c) {
+        PlaybackState s = c.getPlaybackState();
+        long at = s == null ? 0 : Math.max(0, s.getPosition());
+        return plays(c) && s.getLastPositionUpdateTime() > 0 ? at + (long) ((SystemClock.elapsedRealtime() - s.getLastPositionUpdateTime()) * s.getPlaybackSpeed()) : at;
+    }
+    /** Hears out every player, so that it is known where each song was when it moved to another device. */
+    private void listen() {
+        long t = SystemClock.elapsedRealtime();
+        for (MediaController c : players) {
+            MediaMetadata m = c.getMetadata();
+            if (title(c).isEmpty()) continue;
+            long length = Math.max(0, m.getLong(MediaMetadata.METADATA_KEY_DURATION));
+            times.computeIfAbsent(c.getPackageName(), k -> new Elsewhere()).says(title(c) + "\n" + m.getString(MediaMetadata.METADATA_KEY_ARTIST) + "\n" + length, away(c), plays(c), at(c), length, t);
+        }
+    }
+    private boolean runs(MediaController c) { Elsewhere e = times.get(c.getPackageName()); return e == null ? plays(c) : e.on(SystemClock.elapsedRealtime()); }
     /** The one that plays, or else the one that did last. */
     private MediaController current() {
         for (MediaController c : players) if (plays(c) && !title(c).isEmpty()) return c;
+        for (MediaController c : players) if (runs(c) && !title(c).isEmpty()) return c;
         for (MediaController c : players) if (!title(c).isEmpty()) return c;
         return null;
     }
     private void tellPlayer() {
+        listen();
         MediaController c = current();
+        main.removeCallbacks(tell);
         try {
             JSONObject o = new JSONObject().put("news", "playing");
             if (c != null) {
                 MediaMetadata m = c.getMetadata(); PlaybackState s = c.getPlaybackState();
                 String artist = m.getString(MediaMetadata.METADATA_KEY_ARTIST), album = m.getString(MediaMetadata.METADATA_KEY_ALBUM);
                 if (artist == null) artist = m.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST);
-                long at = s == null ? 0 : Math.max(0, s.getPosition());
-                if (plays(c) && s.getLastPositionUpdateTime() > 0) at += (long) ((SystemClock.elapsedRealtime() - s.getLastPositionUpdateTime()) * s.getPlaybackSpeed());
+                long at = times.get(c.getPackageName()).at(SystemClock.elapsedRealtime()), length = Math.max(0, m.getLong(MediaMetadata.METADATA_KEY_DURATION));
+                boolean on = runs(c);
+                // if no other song comes, it has ended
+                if (on && away(c) && length > 0) main.postDelayed(tell, length - at + Elsewhere.OVER + 100);
                 o.put("app", name(c.getPackageName())).put("title", title(c)).put("artist", artist == null ? "" : artist).put("album", album == null ? "" : album)
-                    .put("length", Math.max(0, m.getLong(MediaMetadata.METADATA_KEY_DURATION))).put("on", plays(c)).put("seek", s != null && (s.getActions() & PlaybackState.ACTION_SEEK_TO) != 0);
+                    .put("length", length).put("on", on).put("away", away(c)).put("seek", s != null && (s.getActions() & PlaybackState.ACTION_SEEK_TO) != 0);
                 if (s != null) for (PlaybackState.CustomAction x : s.getCustomActions()) extra(o, x.getAction());
                 List<MediaSession.QueueItem> next = c.getQueue();
                 o.put("queue", next != null && !next.isEmpty());
                 // players often give the song first and its cover a moment later
                 o.put("cover", look(cover(m)));
-                String same = o + " " + (at / 1500 - (plays(c) ? SystemClock.elapsedRealtime() / 1500 : 0));
+                String same = o + " " + (at / 1500 - (on ? SystemClock.elapsedRealtime() / 1500 : 0));
                 if (same.equals(told)) return;
                 told = same;
                 o.put("at", at);
@@ -153,6 +179,8 @@ public final class Notes extends NotificationListenerService {
             // its button goes around in the same order as the Car Thing's
             case "repeat": press(c, "REPEAT"); break;
             case "like": press(c, n.optBoolean("on") ? "ADD_TO_COLLECTION" : "REMOVE_FROM_COLLECTION"); break;
+            // pressed there, and passed on by Spotify itself
+            case "elsewhere": { Elsewhere e = times.get(c.getPackageName()); if (e != null) e.pressed(n.optBoolean("on"), n.optLong("ms"), SystemClock.elapsedRealtime()); soon(); break; }
             case "queue": c.getTransportControls().skipToQueueItem(n.optLong("id")); break;
             default: control(null, what, n.optLong("ms"));
         }

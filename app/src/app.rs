@@ -77,7 +77,8 @@ struct BtSide { phone: Option<String>, song: avrcp::Song, clock: Clock, shuffle:
     cover: i64 }
 /// A player on the phone, which may be any app.
 #[derive(Clone, Default)]
-struct Playing { name: String, seek: bool }
+struct Playing { name: String, seek: bool, /// on another device
+    away: bool }
 /// The songs heard from playlists that Spotify made itself. It does not tell apps what is in them.
 type Found = HashMap<String, Vec<Song>>;
 /// A call that rings or runs.
@@ -176,6 +177,8 @@ pub struct State {
     call: Option<Call>,
     note: Option<String>,
     /// what waits on the phone, only as long as the phone is there, and the pictures of the apps it is from
+    /// since when the phone says nothing of a song that plays, and when it was last told so
+    silent: Option<(Instant, Option<Instant>)>,
     waiting_notes: Vec<Unread>, note_icons: HashMap<String, Option<Image>>, note_keys: Vec<String>, notes_known: bool,
     confirm: Option<(String, Instant)>,
     held: Option<(u8, Instant)>,
@@ -255,8 +258,27 @@ impl State {
             self.sp = p;
         }
         if !same { self.keep_found(); }
+        // Spotify on the phone may be asleep while the music is on another device. Awake, it names the song,
+        // which is what lyrics are looked up from.
+        self.wake_phone();
         if let Some(d) = &self.sp.device { if !d.id.is_empty() && self.settings.last_device != d.id { self.settings.last_device = d.id.clone(); self.settings.save(); } }
         self.show_playing();
+    }
+
+    fn wake_phone(&mut self) {
+        let mine = &self.side.song;
+        let other = self.sp.song.as_ref().is_some_and(|s| crate::lyrics::plain_title(&s.title).to_lowercase() != crate::lyrics::plain_title(&mine.title).to_lowercase() && s.ms.abs_diff(mine.duration_ms) > 3000);
+        // it may also still be at the song that it played last itself
+        let asleep = self.sp.playing && self.side.app && (mine.title.is_empty() || (!self.side.clock.playing && other));
+        if !asleep { self.silent = None; return; }
+        let (since, told) = *self.silent.get_or_insert((Instant::now(), None));
+        // a new song may reach the phone a moment later
+        if since.elapsed() < Duration::from_secs(4) { return self.later("silent", 4100, Self::wake_phone); }
+        if told.is_some_and(|t| t.elapsed() < Duration::from_secs(60)) { return; }
+        self.silent = Some((since, Some(Instant::now())));
+        if !mine.title.is_empty() { self.side.player = None; self.side.song = avrcp::Song::default(); self.want_lyrics(); }
+        self.on(|a| a.set_lyrics_note("Waiting for Spotify on your phone".into()));
+        if let Some(l) = link::current() { self.job(move || l.tell(json!({ "news": "silent" }))); }
     }
 
     /// Adds the song to what is known of a playlist that Spotify keeps to itself.
@@ -454,7 +476,7 @@ impl State {
             }
         });
         let left = c.length.saturating_sub(ms) as u64;
-        let slow = if self.side.media { 15_000 } else { 4_000 };
+        let slow = if self.side.media && !self.side.song.title.is_empty() { 15_000 } else { 4_000 };
         self.pace.store(if c.playing { slow.min(left + 350) } else { slow * 2 }, Ordering::Relaxed);
     }
 
@@ -518,6 +540,7 @@ impl State {
             let len = self.sp_clock.length;
             self.sp_clock.set(now, len, on);
             self.sp.playing = on;
+            self.pressed(on, self.side.clock.now());
             self.order(move |s| if on { s.resume() } else { s.pause() });
         } else if self.linked() && self.side.song.title.is_empty() {
             self.play(json!({})); // nothing anywhere: carry on where Spotify left off
@@ -565,8 +588,17 @@ impl State {
         let ms = (len as f32 * to) as u32;
         let playing = self.sp_clock.playing;
         self.sp_clock.set(ms, len, playing);
+        self.pressed(self.side.clock.playing, ms);
         self.tick();
         self.order(move |s| s.seek(ms));
+    }
+    /// The phone cannot see what was pressed here for a song on another device, so it is told, and the lyrics
+    /// follow at once.
+    fn pressed(&mut self, on: bool, ms: u32) {
+        if !self.side.player.as_ref().is_some_and(|p| p.away) { return; }
+        let len = self.side.clock.length;
+        self.side.clock.set(ms, len, on);
+        self.tell_player(json!({ "do": "elsewhere", "on": on, "ms": ms }));
     }
     fn set_modes(&mut self, shuffle: Option<bool>, repeat: Option<&'static str>) {
         if self.from_spotify() {
@@ -1505,8 +1537,8 @@ impl State {
             "playing" => {
                 let title = text("title");
                 let (ms, len) = (v["at"].as_u64().unwrap_or(0) as u32, v["length"].as_u64().unwrap_or(0) as u32);
-                if title.is_empty() { self.side.player = None; self.side.clock.set(0, 0, false); self.side.song = avrcp::Song::default(); self.show_playing(); return; }
-                self.side.player = Some(Playing { name: text("app"), seek: v["seek"] == true });
+                if title.is_empty() { self.side.player = None; self.side.clock.set(0, 0, false); self.side.song = avrcp::Song::default(); if self.linked() { let _ = self.poll.send(()); } self.show_playing(); return; }
+                self.side.player = Some(Playing { name: text("app"), seek: v["seek"] == true, away: v["away"] == true });
                 (self.side.shuffle, self.side.liked, self.side.queue) = (v["shuffle"].as_bool(), v["liked"].as_bool(), v["queue"] == true);
                 self.side.repeat = v["repeat"].as_str().map(|r| match r { "track" => 2, "context" => 3, _ => 1 });
                 let s = avrcp::Song { title, artist: text("artist"), album: text("album"), duration_ms: len, art_handle: String::new() };
@@ -1936,7 +1968,7 @@ pub fn start(w: &MainWindow, bluetooth: bool) {
         side: BtSide::default(), sp: Playback::default(), sp_clock: Clock::default(), hold: None, shown_song: String::new(), shown_art: String::new(), online: false,
         cache: load("library.json"), heard: load("heard.json"), tabs: Default::default(), grid: Grid::new(&art, vec![]), liked: Songs::new(&art, true, vec![], ""), liked_next: None, liked_loaded: false,
         songs: Songs::new(&art, false, vec![], ""), queue: Songs::new(&art, true, vec![], ""), open: None, trail: vec![], generation: 0, results: vec![], places: vec![], entry: false, devices: vec![], waiting: None,
-        lyrics: None, lyrics_key: String::new(), lyrics_busy: false, lyrics_none: false, lyrics_tries: 0, lyrics_turn: Default::default(), lyrics_work: workers(2, "lyrics"), call: None, note: None, waiting_notes: vec![], note_icons: HashMap::new(), note_keys: vec![], notes_known: false, keys: Keys::default(), caps: vec![], typed: false, cursor: 0, way: vec![], gliding: false, words: None, guesses: vec![], last_word: None, touched_shelf: None, widths: vec![], in_view: HashMap::new(), found: load("found.json"), repairs: false, show_perf: false, update: Default::default(), confirm: None, held: None, top_down: None, touched: Instant::now(), sleep: None, log_perf: std::env::var_os("THINGREVIVED_LOG_FRAMES").is_some(), shelves: vec![], top_shelf: 0, screen: device::Screen::default(), weather: Weather::default(), pressed: false, again: HashMap::new(), timers: HashMap::new(), art,
+        lyrics: None, lyrics_key: String::new(), lyrics_busy: false, lyrics_none: false, lyrics_tries: 0, lyrics_turn: Default::default(), lyrics_work: workers(2, "lyrics"), call: None, note: None, silent: None, waiting_notes: vec![], note_icons: HashMap::new(), note_keys: vec![], notes_known: false, keys: Keys::default(), caps: vec![], typed: false, cursor: 0, way: vec![], gliding: false, words: None, guesses: vec![], last_word: None, touched_shelf: None, widths: vec![], in_view: HashMap::new(), found: load("found.json"), repairs: false, show_perf: false, update: Default::default(), confirm: None, held: None, top_down: None, touched: Instant::now(), sleep: None, log_perf: std::env::var_os("THINGREVIVED_LOG_FRAMES").is_some(), shelves: vec![], top_shelf: 0, screen: device::Screen::default(), weather: Weather::default(), pressed: false, again: HashMap::new(), timers: HashMap::new(), art,
     };
     let (a, b) = (w.as_weak(), w.as_weak());
     finger::home(

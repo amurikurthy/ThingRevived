@@ -1,6 +1,6 @@
 # What is tested, and what is not
 
-ThingRevived 0.3.3, December 26, 2026. On a real Car Thing so far: 0.2.1, a first test version of 0.3, 0.3.0
+ThingRevived 0.3.4, December 26, 2026. On a real Car Thing so far: 0.2.1, a first test version of 0.3, 0.3.0
 flashed, and 0.3.1 as an update from the phone app.
 
 ## On a real Car Thing, version 0.2.1
@@ -85,14 +85,14 @@ with each version, which `docs/USB.md` describes.
 
 | What | How | Result |
 |---|---|---|
-| The link's format, updates and their signatures, Bluetooth messages, a phone that is slow to answer, lyric timing, forecasts, settings, touch, keyboard, words from a swipe, pacing | `cargo test` | 47 of 47 pass |
+| The link's format, updates and their signatures, Bluetooth messages, a phone that is slow to answer, lyric timing, forecasts, settings, touch, keyboard, words from a swipe, pacing | `cargo test` | 48 of 48 pass |
 | Every screen at all four sizes, by touch and by knob, with all data through the phone app's own code, over a link held to 150 KB a second | `tests/app.sh`: against stand-ins for Spotify, LRCLIB, MusicBrainz and Open-Meteo, with invented music | All checks pass, 72 pictures |
 | Thumbs on Home: arcs, slants, slow starts, short flicks, a turn on the way, a touch that stops a shelf or comes right after a swipe | the same | Each moves what it is meant for, and none opens an album |
 | Nothing overlaps, is cut off or sits under the knob: some 73 screens at each of the four sizes, with very long and odd names | `GALLERY=0123 tests/app.sh`, which walks through everything on screen and measures it, and then a look at the pictures | Passes |
 | What the knob is on ends up all in view: Home, Library, liked songs, a playlist, an album, Search, Settings, notifications, the queue, at each size, with slow and fast turns, after a finger, while a list glides, and when a shelf is filled anew | the same | Passes |
 | Swipe typing | 51 words, each swiped ten times by a made-up sloppy finger | 84% right at once, 99% among the four words offered |
 | Without linking Spotify: song, cover, lyrics, queue, shuffle, repeat and like through the phone's own player | the same | Pass |
-| The Android app: screens, sign-in, notifications, calls, players, waking Spotify, updates | `phone/test.sh`: the app's own classes on Android 16's code, with Robolectric standing in for the hardware | 15 of 15 pass |
+| The Android app: screens, sign-in, notifications, calls, players, waking Spotify, updates | `phone/test.sh`: the app's own classes on Android 16's code, with Robolectric standing in for the hardware | 16 of 16 pass |
 | The 0.3 app on the 0.2.1 system, started the way `docs/USB.md` says | in the emulator, over its network cable | Starts, draws, and goes through every screen |
 | Flashing the ZIP with Terbium's own code | `tests/terbium/check.sh`, onto a pretend device, empty and with 0.2.1 in use, which then starts in the emulator | Every step runs, it starts, and what was set up in 0.2.1 is kept |
 | Setting it up: pairing, the phone app, home, library | two emulated machines joined by an emulated radio, `tests/phone/run.sh` | Pass, and both find each other again after a restart |
@@ -102,6 +102,7 @@ with each version, which `docs/USB.md` describes.
 | 0.3.3 onto 0.3.2, pressed in Settings | the same | Installed and started, Extra large, pairing and Spotify kept |
 | The notifications page: every one from every app and none that only says something is running, opening one, going on with the knob, others coming and going meanwhile, no access | `tests/app.sh` and `phone/test.sh` | Pass, with invented ones |
 | The song's cover when the size changes, also while the cover is still loading, at each size | `tests/app.sh`, `GALLERY=3` | Pass. Before 0.3.3 it was lost until the next song |
+| Lyrics while the song plays on another device: moved there halfway, started there, the next song, a pause on the Car Thing, Spotify asleep on the phone | `tests/app.sh` and `phone/test.sh`, with a player that behaves as Spotify is reported to | Pass, not yet seen with the real Spotify |
 | An update whose app does not start | the same | It is tried twice, and then the version before starts again, with the phone connected |
 | Power lost while an update installs, at four moments, and at two right after | the emulated machine is stopped dead and started again | During it: the old version starts, and a second try works. After it: the new one starts |
 | No Spotify IDs in the repository, its history or the ZIP | `tools/check_ids.py` | None found |
