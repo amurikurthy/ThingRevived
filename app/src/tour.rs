@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug)]
 pub enum Do {
-    Go(Page), Back, Player, Lyrics, Queue, Quick(bool), Keyboard, Still,
+    Go(Page), Back, Player, Shelves(bool), Songs, Lyrics, Queue, Quick(bool), Keyboard, Still,
     /// types a word, eight keys a second
     Word,
     /// the same finger gliding from letter to letter
@@ -29,7 +29,7 @@ pub enum Do {
 use Do::*;
 /// What is done, for how long it is watched (ms), and whether it counts. The others only lead there.
 pub const STEPS: &[(&str, Do, u64, bool)] = &[
-    ("", Go(Page::Home), 600, false),
+    ("", Go(Page::Home), 600, false), ("", Shelves(true), 1500, false), ("", Fling((0.5, 0.25), (0.5, 0.75)), 1500, false),
     ("Home down", Swipe((0.5, 0.75), (0.5, 0.2)), 900, true), ("Home up", Swipe((0.5, 0.3), (0.5, 0.8)), 900, true),
     ("a shelf sideways", Swipe((0.8, 0.35), (0.2, 0.42)), 900, true), ("and back", Swipe((0.2, 0.35), (0.8, 0.3)), 900, true),
     ("a shelf, slowly", Slow((0.95, 0.35), (0.15, 0.38), 1600, false), 2000, true), ("a shelf, there and back", Slow((0.9, 0.35), (0.2, 0.35), 1600, true), 2000, true), ("a shelf, flung", Fling((0.9, 0.35), (0.3, 0.35)), 1800, true), ("flung back", Fling((0.3, 0.35), (0.9, 0.35)), 1800, true),
@@ -37,15 +37,15 @@ pub const STEPS: &[(&str, Do, u64, bool)] = &[
     ("to the player", Player, 500, true), ("the player", Still, 1500, true), ("back to Home", Back, 500, true),
     ("to the player again", Player, 500, true), ("to the lyrics", Lyrics, 700, true), ("the lyrics", Still, 1500, true),
     ("lyrics by hand", Swipe((0.4, 0.8), (0.4, 0.3)), 900, true), ("back to the player", Back, 500, true),
-    ("the queue", Queue, 500, true), ("the queue down", Swipe((0.6, 0.8), (0.6, 0.3)), 900, true), ("the queue, slowly", Slow((0.6, 0.9), (0.6, 0.25), 1600, true), 2000, true), ("the queue, flung", Fling((0.6, 0.85), (0.6, 0.35)), 1800, true), ("", Back, 500, false), ("", Back, 500, false),
+    ("the queue", Queue, 500, true), ("", Songs, 900, false), ("the queue down", Swipe((0.6, 0.8), (0.6, 0.3)), 900, true), ("the queue, slowly", Slow((0.6, 0.9), (0.6, 0.25), 1600, true), 2000, true), ("the queue, flung", Fling((0.6, 0.85), (0.6, 0.35)), 1800, true), ("", Back, 500, false), ("", Back, 500, false),
     ("to the Library", Go(Page::Library), 400, true), ("the Library down", Swipe((0.5, 0.75), (0.5, 0.2)), 900, true), ("further", Swipe((0.5, 0.75), (0.5, 0.2)), 900, true), ("and up", Swipe((0.5, 0.35), (0.5, 0.8)), 900, true),
     ("the Library, slowly", Slow((0.5, 0.8), (0.5, 0.2), 1600, true), 2000, true), ("the Library, flung", Fling((0.5, 0.75), (0.5, 0.25)), 1800, true), ("flung up", Fling((0.5, 0.25), (0.5, 0.75)), 1800, true),
     ("a playlist", Open("playlist"), 700, true), ("", Still, 1200, false), ("its songs", Swipe((0.5, 0.75), (0.5, 0.2)), 900, true), ("its songs, slowly", Slow((0.5, 0.8), (0.5, 0.2), 1600, true), 2000, true), ("its songs, flung", Fling((0.5, 0.75), (0.5, 0.25)), 1800, true), ("back to the Library", Back, 400, true),
     ("an album", Open("album"), 700, true), ("", Still, 1200, false), ("album songs", Swipe((0.5, 0.75), (0.5, 0.2)), 900, true), ("", Back, 400, false),
     ("to Search, with its keyboard", Go(Page::Search), 500, true), ("typing", Word, 1000, true), ("", Still, 1500, false), ("a word in one swipe", Glide, 1200, true), ("the cursor, pulled", Cursor, 1000, true), ("", Still, 900, false), ("the keyboard goes", Back, 400, true), ("results", Swipe((0.5, 0.7), (0.5, 0.3)), 900, true), ("results, slowly", Slow((0.5, 0.7), (0.5, 0.25), 1200, true), 1600, true), ("it comes", Keyboard, 400, true),
-    ("to Weather", Go(Page::Weather), 400, true), ("to Settings", Go(Page::Settings), 400, true), ("settings down", Swipe((0.4, 0.75), (0.4, 0.2)), 900, true),
+    ("to Weather", Go(Page::Weather), 400, true), ("to Settings", Go(Page::Settings), 400, true), ("", Fling((0.4, 0.25), (0.4, 0.75)), 1200, false), ("settings down", Swipe((0.4, 0.75), (0.4, 0.2)), 900, true),
     ("quick settings", Quick(true), 400, true), ("and away", Quick(false), 400, true),
-    ("home again", Go(Page::Home), 500, true),
+    ("home again", Go(Page::Home), 500, true), ("", Shelves(false), 300, false),
 ];
 
 /// Starts a step. A swipe goes on in `drag`.
@@ -53,7 +53,8 @@ pub fn begin(w: &MainWindow, d: Do) {
     let a = App::get(w);
     match d {
         Go(p) => a.invoke_go(p), Back => a.invoke_back(), Player => a.set_player_open(true), Lyrics => a.invoke_open_lyrics(), Queue => a.invoke_open_sheet(Sheet::Queue),
-        Quick(on) => a.invoke_quick_open(on), Keyboard => a.invoke_type_here(), Still | Swipe(..) | Slow(..) | Fling(..) | Word | Glide | Cursor => {}
+        Quick(on) => a.invoke_quick_open(on), Keyboard => a.invoke_type_here(), Shelves(on) => app::ui(move |s| s.tour_shelves(on)), Songs => app::ui(|s| s.tour_queue()),
+        Still | Swipe(..) | Slow(..) | Fling(..) | Word | Glide | Cursor => {}
         Open(kind) => {
             let start = format!("spotify:{kind}:");
             let u = a.get_shelves().iter().flat_map(|s| s.cards.iter().collect::<Vec<_>>()).map(|c| c.uri).find(|u| u.starts_with(&start));

@@ -113,6 +113,8 @@ public final class Notes extends NotificationListenerService {
                 if (s != null) for (PlaybackState.CustomAction x : s.getCustomActions()) extra(o, x.getAction());
                 List<MediaSession.QueueItem> next = c.getQueue();
                 o.put("queue", next != null && !next.isEmpty());
+                // players often give the song first and its cover a moment later
+                o.put("cover", look(cover(m)));
                 String same = o + " " + (at / 1500 - (plays(c) ? SystemClock.elapsedRealtime() / 1500 : 0));
                 if (same.equals(told)) return;
                 told = same;
@@ -172,10 +174,18 @@ public final class Notes extends NotificationListenerService {
     }
     boolean has(String app) { return players.stream().anyMatch(c -> c.getPackageName().equals(app) && !title(c).isEmpty()); }
     Bitmap cover(String title) {
-        for (MediaController c : players) if (title(c).equals(title)) {
-            MediaMetadata m = c.getMetadata();
-            for (String k : new String[] { MediaMetadata.METADATA_KEY_ALBUM_ART, MediaMetadata.METADATA_KEY_ART, MediaMetadata.METADATA_KEY_DISPLAY_ICON }) { Bitmap b = m == null ? null : m.getBitmap(k); if (b != null) return b.getConfig() == Bitmap.Config.HARDWARE ? b.copy(Bitmap.Config.ARGB_8888, false) : b; }
-        }
+        for (MediaController c : players) if (title(c).equals(title)) return cover(c.getMetadata());
+        return null;
+    }
+    /** A few of its points, to notice when it changes. */
+    private static int look(Bitmap b) {
+        if (b == null) return 0;
+        int h = 31 * b.getWidth() + b.getHeight();
+        for (int i = 1; i < 8; i++) for (int j = 1; j < 8; j++) h = 31 * h + b.getPixel(b.getWidth() * i / 8, b.getHeight() * j / 8);
+        return h;
+    }
+    private static Bitmap cover(MediaMetadata m) {
+        for (String k : new String[] { MediaMetadata.METADATA_KEY_ALBUM_ART, MediaMetadata.METADATA_KEY_ART, MediaMetadata.METADATA_KEY_DISPLAY_ICON }) { Bitmap b = m == null ? null : m.getBitmap(k); if (b != null) return b.getConfig() == Bitmap.Config.HARDWARE ? b.copy(Bitmap.Config.ARGB_8888, false) : b; }
         return null;
     }
     /** `app` picks the player; without it, the current one is meant. */

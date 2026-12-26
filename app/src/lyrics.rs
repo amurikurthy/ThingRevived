@@ -50,10 +50,10 @@ fn from_json(v: &Value) -> Option<Lyrics> {
 
 /// "Song - Remastered 2011" and "(feat. X)" rarely match a lyrics entry.
 pub fn plain_title(t: &str) -> &str {
-    let mut end = t.len();
-    for cut in [" - ", " (feat", " (with ", " [feat", " (Remaster", " [Remaster"] {
-        if let Some(i) = t.find(cut) { if i > 0 { end = end.min(i); } }
-    }
+    // players write "feat.", "Feat." and "ft.". Only letters without accents change here, so places stay the same.
+    let low = t.to_ascii_lowercase();
+    let cuts = [" - ", " (feat", " [feat", " feat. ", " (ft", " [ft", " ft. ", " (with ", " [with ", " (remaster", " [remaster"];
+    let end = cuts.iter().filter_map(|c| low.find(c)).filter(|i| *i > 0).min().unwrap_or(t.len());
     t[..end].trim()
 }
 
@@ -107,7 +107,9 @@ pub fn fetch(s: &Song, wanted: &dyn Fn() -> bool) -> Result<Option<Lyrics>, Stri
     let (mut best, mut trouble) = (None, None);
     for (name, wait) in [("lyrics.search", 8), ("lyrics.get", 15)] {
         if !wanted() { return Err("another song is on".into()); }
-        let answer = match net::json(name, with.clone(), wait) { Ok(v) => v, Err(e) if e == "status 404" => continue, Err(e) => { trouble = Some(e); continue; } };
+        // the exact question needs all of it, and is turned down without
+        if name == "lyrics.get" && (s.album.is_empty() || secs == 0) { continue; }
+        let answer = match net::json(name, with.clone(), wait) { Ok(v) => v, Err(e) if e == "status 404" || e == "status 400" => continue, Err(e) => { trouble = Some(e); continue; } };
         // the same recording has the same length: within three seconds, closest first
         let mut hits: Vec<(i64, &Value)> = answer.as_array().map_or(std::slice::from_ref(&answer), |a| a).iter()
             .filter(|v| fits(s, v)).map(|v| ((v["duration"].as_f64().unwrap_or(0.0) as i64 - secs).abs(), v)).filter(|(d, _)| *d <= 3 || secs == 0).collect();
@@ -138,7 +140,8 @@ mod tests {
     #[test]
     fn titles() {
         assert_eq!(plain_title("Slow Tide - Remastered 2011"), "Slow Tide");
-        assert_eq!(plain_title("Slow Tide (feat. Mara)"), "Slow Tide");
+        for t in ["Slow Tide (feat. Mara)", "Slow Tide (Feat. Mara)", "Slow Tide [FEAT. Mara]", "Slow Tide ft. Mara", "Slow Tide (With Mara)"] { assert_eq!(plain_title(t), "Slow Tide"); }
+        assert_eq!(plain_title("Éclair (Feat. Zoë)"), "Éclair");
         assert_eq!(plain_title(" - "), "-");
         assert_eq!(version("Slow Tide - Rook Remix"), Some("Rook Remix"));
         assert_eq!(version("Slow Tide - Remastered 2011"), None);

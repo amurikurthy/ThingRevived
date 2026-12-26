@@ -113,7 +113,6 @@ public final class LinkService extends Service {
                 h.getSpotifyReady();
                 h.changed();
                 break;
-            case "voice": Ears.news(h, n); break;
             case "unlink": h.questions.spotify.unlink(); break;
             case "player": { Notes p = Notes.now; if (p != null) p.player(n); break; }
             case "link": if (!h.questions.spotify.linked()) invite(); break;

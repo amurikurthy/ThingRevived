@@ -236,8 +236,10 @@ pub fn tint(p: &Pixels) -> (u8, u8, u8) {
 
 /// A cover for a song known only by name: what the phone's own player shows, or else from MusicBrainz and
 /// the Cover Art Archive.
-pub fn find_cover(title: &str, artist: &str, album: &str) -> Result<Option<String>, String> {
-    if let Some(u) = net::json("cover.now", serde_json::json!({ "title": title, "artist": artist }), 6)?.as_str() { return Ok(Some(u.into())); }
+pub fn find_cover(title: &str, artist: &str, album: &str, linked: impl Fn() -> Option<String>) -> Result<Option<String>, String> {
+    let mine = net::json("cover.now", serde_json::json!({ "title": title, "artist": artist }), 6)?.as_str().map(String::from);
+    if mine.as_ref().is_some_and(|u| !u.ends_with("-plain")) { return Ok(mine); }
+    if let Some(u) = linked().filter(|u| !u.is_empty()) { return Ok(Some(u)); }
     let clean = |s: &str| s.replace(['"', '\\'], " ");
     let artist = artist.split([',', ';']).next().unwrap_or("").trim().to_string();
     let mut tries = Vec::new();
@@ -257,7 +259,8 @@ pub fn find_cover(title: &str, artist: &str, album: &str) -> Result<Option<Strin
             if bytes(&u, sizes()[2]).is_ok() { return Ok(Some(u)); }
         }
     }
-    Ok(None)
+    // better the sign that the player itself shows than nothing
+    Ok(mine)
 }
 
 /// The icon of an app: a small PNG with transparency, as Android writes it.

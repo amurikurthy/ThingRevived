@@ -1,8 +1,10 @@
 # Install ThingRevived 0.3
 
-You need two files: the newest app for the phone (`ThingRevived-<version>.apk`) and a ZIP for the Car Thing
+You need two files: the newest app for the phone (`ThingRevived-<version>.apk`, on the
+[releases page](https://github.com/amurikurthy/ThingRevived/releases)) and a ZIP for the Car Thing
 from 0.3.0 on (`ThingRevived-<version>-terbium.zip`, not unpacked). The app may be the newer of the two. This is the last time that the Car Thing has
-to be flashed. After this, new versions go to it from the phone app.
+to be flashed. After this, new versions go to it from the phone app, which finds them by itself. The ZIP isn't on that page,
+because it holds two files that aren't ours to publish. The README says how to build it.
 
 ## The Car Thing
 
@@ -34,7 +36,7 @@ Linking Spotify is only for its library: playlists, albums and search. The playe
   lyrics, with nothing to press.
 - Swipe the shelves on Home sideways, and go back and forth between a song and Home.
 - Type something in Search, with a finger and with the knob.
-- **Settings, Size**: pick what reads best from where you sit.
+- **Settings, Size**: it starts with Extra large. Pick what reads best from where you sit.
 
 ## If something is off
 

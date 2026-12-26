@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 /// covers and lines on whole pixels.
 pub const SCALES: [(&str, f32); 4] = [("Small", 1.0), ("Medium", 1.125), ("Large", 1.25), ("Extra large", 1.375)];
 pub const PANEL: (f32, f32) = (800.0, 480.0);
-static SIZE: AtomicUsize = AtomicUsize::new(2);
+static SIZE: AtomicUsize = AtomicUsize::new(3);
 pub fn set_size(i: usize) { SIZE.store(i.min(SCALES.len() - 1), Ordering::Relaxed); }
 pub fn scale() -> f32 { SCALES[SIZE.load(Ordering::Relaxed)].1 }
 /// The window in units.

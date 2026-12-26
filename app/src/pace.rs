@@ -24,6 +24,8 @@ impl Pace {
     pub fn new(period: u64) -> Self { Self { period, refresh: 0, drawn: 0, cpu: Recent::default(), gpu: Recent::default(), moving: false } }
     /// In step with the panel, so that the next refresh can be aimed at.
     pub fn running(&self, t: u64) -> bool { t < self.refresh + self.period }
+    /// More was on its way at the last refresh.
+    pub fn moving(&self) -> bool { self.moving }
     pub fn deadline(&self) -> u64 { self.refresh + self.period - LEAD }
     /// When the second drawing should start: halfway, or sooner if it takes long. None if it would come
     /// too late to be seen.

@@ -39,6 +39,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 import thing.revived.core.Link;
 import thing.revived.core.Phone;
+import thing.revived.core.Plain;
 import thing.revived.core.Questions;
 import thing.revived.core.Release;
 import thing.revived.core.Trouble;
@@ -152,6 +153,11 @@ public final class Hub extends Application implements Phone {
     static byte[] jpeg(Bitmap b) { ByteArrayOutputStream o = new ByteArrayOutputStream(); b.compress(Bitmap.CompressFormat.JPEG, 85, o); return o.toByteArray(); }
 
     @Override public byte[] coverNow(String title, String artist) { Notes n = Notes.now; Bitmap b = n == null ? null : n.cover(title); return b == null ? null : jpeg(square(b, 300)); }
+    @Override public boolean plain(byte[] jpeg) {
+        Bitmap b = Bitmap.createScaledBitmap(android.graphics.BitmapFactory.decodeByteArray(jpeg, 0, jpeg.length), 24, 24, true);
+        int[] p = new int[24 * 24]; b.getPixels(p, 0, 24, 0, 0, 24, 24);
+        return Plain.is(p);
+    }
     @Override public boolean control(String what, long ms) { Notes n = Notes.now; return n != null && n.control(SPOTIFY, what, ms); }
     @Override public JSONArray upNext() { Notes n = Notes.now; return n == null ? new JSONArray() : n.upNext(); }
 

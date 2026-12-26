@@ -26,7 +26,7 @@ impl Platform for Headless {
     fn new_event_loop_proxy(&self) -> Option<Box<dyn EventLoopProxy>> { Some(Box::new(Proxy(std::sync::Mutex::new(self.tx.clone())))) }
 }
 
-struct Rig { window: Rc<MinimalSoftwareWindow>, rx: Receiver<Event>, out: std::path::PathBuf, app: MainWindow, n: u32, failed: u32 }
+struct Rig { window: Rc<MinimalSoftwareWindow>, rx: Receiver<Event>, out: std::path::PathBuf, app: MainWindow, n: u32, failed: u32, misfits: u32 }
 impl Rig {
     fn run(&self, ms: u64) {
         let end = Instant::now() + Duration::from_millis(ms);
@@ -37,6 +37,11 @@ impl Rig {
             self.window.draw_if_needed(|r| { r.render(&mut b, 800); });
             std::thread::sleep(Duration::from_millis(8));
         }
+    }
+    fn turn(&self) {
+        std::thread::sleep(Duration::from_millis(8));
+        while let Ok(e) = self.rx.try_recv() { e(); }
+        slint::platform::update_timers_and_animations();
     }
     fn until(&self, what: &str, ok: impl Fn(&App) -> bool) -> bool {
         for _ in 0..100 { if ok(&self.a()) { return true; } self.run(60); }
@@ -51,6 +56,13 @@ impl Rig {
         self.window.request_redraw();
         self.window.draw_if_needed(|r| { r.render(&mut b, 800); });
         self.n += 1;
+        let over = { let a = self.a(); a.get_note_shown() || a.get_toast_shown() || a.get_volume_shown() || !a.get_call().is_empty() || a.get_quick() || a.get_sheet() != Sheet::None || a.get_keyboard() };
+        let (mut bad, short) = crate::fit::look(self.app.window(), models::scale(), over);
+        // what scrolls away is cut off at the top, as it should be
+        if name.ends_with("-scrolled") { bad.retain(|b| !b.ends_with("doesn't fit where it is")); }
+        for b in &bad { println!("FIT     {name}: {b}"); }
+        if !short.is_empty() { println!("short   {name}: {}", short.join(" | ")); }
+        self.misfits += bad.len() as u32;
         let f = std::fs::File::create(self.out.join(format!("{:02}-{name}.png", self.n))).unwrap();
         let mut e = png::Encoder::new(std::io::BufWriter::new(f), 800, 480);
         e.set_color(png::ColorType::Rgb);
@@ -63,8 +75,9 @@ impl Rig {
         let at = |p: &(f32, f32)| LogicalPosition::new(p.0, p.1);
         g.event(w, 0, TouchPhase::Started, at(&way[0]), tick());
         for _ in 0..rest / 8 { self.run(8); g.rest(w, tick()); }
-        for p in &way[1..] { self.run(8); g.event(w, 0, TouchPhase::Moved, at(p), tick()); }
-        self.run(8);
+        // the pictures made here take long enough to turn a flick into a slow push, so there are none meanwhile
+        for p in &way[1..] { self.turn(); g.event(w, 0, TouchPhase::Moved, at(p), tick()); }
+        self.turn();
         g.event(w, 0, TouchPhase::Ended, LogicalPosition::default(), tick());
     }
     fn tap(&self, x: f32, y: f32) { self.finger(40, &[(x, y)]); self.run(60); }
@@ -77,10 +90,10 @@ impl Rig {
         let ((w, h), cover, knob) = (models::window(), models::cover(), models::KNOB / models::scale());
         let (cx, cw) = (cover + 36.0, w - cover - 36.0 - knob);
         let gap = (cw + 10.0 - 266.0) / 4.0;
-        let from = |x: f32| (cx - 10.0 + x, cover + 6.0);
+        let from = |x: f32| (cx - 10.0 + x, h - 108.0);
         match what {
             "shuffle" => from(24.0), "prev" => from(72.0 + gap), "play" => from(133.0 + 2.0 * gap), "next" => from(194.0 + 3.0 * gap), "repeat" => from(242.0 + 4.0 * gap),
-            "bar" => (cx + cw / 2.0, cover - 63.0),
+            "bar" => (cx + cw / 2.0, h - 177.0),
             "like" => (36.0, h - 36.0), "lyrics" => (96.0, h - 36.0), "queue" => (156.0, h - 36.0),
             key => {
                 let high = (h - models::BELOW / models::scale()).min(216.0);
@@ -91,7 +104,7 @@ impl Rig {
         }
     }
     fn touch(&self, what: &str) { let (x, y) = self.at(what); self.tap(x, y); }
-    fn input(&self, i: Input) { app::ui(move |s| s.input(i)); self.run(80); }
+    fn input(&self, i: Input) { app::input(i); self.run(80); }
     fn bt(&self, e: BtEvent) { app::ui(move |s| s.sim(e)); self.run(40); }
 }
 
@@ -136,7 +149,7 @@ pub fn run() {
     app::start(&w, false);
     let out = std::path::PathBuf::from(std::env::var("THINGREVIVED_SHOTS").unwrap_or_else(|_| "shots".into()));
     std::fs::create_dir_all(&out).unwrap();
-    let mut r = Rig { window, rx, out, app: w, n: 0, failed: 0 };
+    let mut r = Rig { window, rx, out, app: w, n: 0, failed: 0, misfits: 0 };
 
     // first start, over a link as thin and unreliable as Bluetooth can be
     let link = |rate: u32, loss: f32| mock(&format!("slow?rate={rate}&loss={loss}"));
@@ -169,6 +182,7 @@ pub fn run() {
     r.check("lyrics don't wait behind the covers", |_| lyrics.is_some_and(|l| l < 4.0));
     r.check("every cover on screen arrives over a thin link that drops", first);
     link(0, 0.0);
+    if let Ok(which) = std::env::var("GALLERY") { return gallery(&mut r, &which); }
     let row = |a: &App, k: &str| (0..a.get_settings().row_count()).find(|i| a.get_settings().row_data(*i).is_some_and(|r| r.key == k)).unwrap() as i32;
     let value = |a: &App, k: &str| a.get_settings().row_data(row(a, k) as usize).unwrap().value.to_string();
     // QUICK=1 goes straight to what a finger does on Home
@@ -399,22 +413,6 @@ pub fn run() {
     r.check("and presses still type letters", |a| a.get_query() == "Summer n" && a.get_guesses().row_count() == 0);
     r.a().invoke_clear_query();
     r.run(200);
-    // the microphone key
-    r.touch("mic");
-    r.check("the microphone key listens, and shows the words as they come", |a| a.get_listening() && a.get_heard() == "paper" && a.get_loud() > 0.1);
-    r.shot("search-listening");
-    r.check("the sentence is typed when it is over", |a| !a.get_listening() && a.get_query() == "paper lanterns");
-    r.check("and searched for", |a| a.get_result_count() > 0);
-    r.a().invoke_clear_query();
-    r.run(200);
-    r.touch("mic");
-    r.check("it listens again", |a| a.get_listening());
-    r.touch("L");
-    r.check("until something is typed", |a| !a.get_listening() && a.get_query() == "L");
-    r.run(1500);
-    r.check("and then no words come any more", |a| a.get_query() == "L");
-    r.a().invoke_clear_query();
-    r.run(200);
     r.touch("L"); r.touch("o"); r.touch("w");
     r.check("results again", |a| a.get_result_count() > 4 && !a.get_searching());
     r.run(500);
@@ -467,6 +465,7 @@ pub fn run() {
     r.a().invoke_open_card("place:0".into());
     r.check("weather", |a| a.get_temp() == "31°" && slint::Model::row_count(&a.get_days()) == 5 && slint::Model::row_count(&a.get_hours()) == 8);
     r.a().invoke_go(Page::Weather);
+    r.run(2600);
     r.shot("weather");
 
     // quick settings
@@ -474,7 +473,7 @@ pub fn run() {
     r.drag((300.0, 10.0), (300.0, 200.0));
     r.check("quick settings come down from the top", |a| a.get_quick());
     r.shot("quick-settings");
-    r.tap(16.0 + 277.0, 80.0);
+    r.tap(16.0 + (models::window().0 - 16.0 - models::KNOB / models::scale()) / 2.0, 80.0);
     r.check("brightness by touch", |a| (a.get_bright() - 50).abs() <= 1 && !a.get_auto_bright());
     r.input(Input::Knob(2)); r.input(Input::Knob(-2)); press(&r); r.input(Input::Knob(4)); press(&r);
     r.check("and by knob", |a| (a.get_bright() - 70).abs() <= 1);
@@ -664,6 +663,160 @@ pub fn run() {
     r.shot("unlinked-home");
     r.a().set_player_open(true);
     r.shot("unlinked-player");
-    println!("{} pictures, {} failed", r.n, r.failed);
-    std::process::exit(if r.failed == 0 { 0 } else { 1 });
+    println!("{} pictures, {} failed, {} things that don't fit", r.n, r.failed, r.misfits);
+    std::process::exit(if r.failed + r.misfits == 0 { 0 } else { 1 });
+}
+
+/// Every screen with the longest and the oddest it may have to show, at the sizes named in `which` (0 to 3).
+fn gallery(r: &mut Rig, which: &str) {
+    use crate::{Day, Device, Hour, Setting, SetupStep};
+    use slint::{ModelRc, VecModel};
+    fn list<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> { ModelRc::new(VecModel::from(v)) }
+    const LONG: &str = "The Wild, the Innocent and the Very Long Way Home (Live at the Lakeside Pavilion, 2019 Remaster)";
+    const WHO: &str = "Paper Kites Club, Rook & Wren, The Tin Harbour, Velvet Static, Mara Okoye";
+    r.run(1500);
+    for n in which.chars().filter_map(|c| c.to_digit(10)) {
+        let size = models::SCALES[n as usize].0.replace(' ', "-").to_lowercase();
+        app::ui(move |s| s.try_size(n as usize));
+        r.run(900);
+        knob(r, &size);
+        let name = |s: &str| format!("{size}-{s}");
+        let app = r.app.clone_strong();
+        let set = |f: &dyn Fn(&App)| f(&App::get(&app));
+        set(&|a| { a.set_temp("-12°".into()); a.set_sky("snow".into()); a.set_sky_text("Freezing rain".into()); a.set_place("Llanfairpwllgwyngyll, Wales".into()); a.set_high_low("High -9°, low -23°".into()); a.set_feels("-27°".into()); a.set_wind("38 mph".into()); a.set_humidity("100%".into());
+            a.set_hours(list((0..8).map(|i| Hour { time: ["10 AM", "11 AM", "12 PM", "1 PM", "2 PM", "3 PM", "4 PM", "5 PM"][i].into(), icon: "rain".into(), temp: "-12°".into(), rain: "100%".into() }).collect()));
+            a.set_days(list(["Wed", "Thu", "Mon", "Sun", "Sat"].iter().map(|d| Day { name: (*d).into(), icon: "snow".into(), high: "-10°".into(), low: "-23°".into(), rain: "100%".into() }).collect()));
+            a.set_phone_battery(100); });
+        // pages
+        let (cx, h) = (models::window().0 * 0.4, models::window().1);
+        let top = |r: &mut Rig| { for _ in 0..4 { r.drag((cx, h * 0.35), (cx, h * 0.8)); } r.run(500); };
+        r.a().invoke_go(Page::Home); r.run(300); top(r); r.shot(&name("home"));
+        r.drag((cx, h * 0.6), (cx, h * 0.6 - 60.0)); r.shot(&name("home-scrolled"));
+        r.drag((cx * 1.6, h * 0.4), (cx * 1.6 - 90.0, h * 0.4)); r.shot(&name("home-shelf-scrolled"));
+        r.a().set_home_shelf(1); r.a().set_home_card(1); r.a().set_knob_mode(true); app::ui(|s| s.refill()); r.run(700); r.shot(&name("home-knob")); r.a().set_knob_mode(false); top(r);
+        set(&|a| { a.set_online(false); a.set_app_on(false); }); r.shot(&name("home-connecting"));
+        set(&|a| { a.set_online(true); a.set_app_on(true); });
+        r.a().invoke_go(Page::Weather); r.shot(&name("weather"));
+        r.a().invoke_go(Page::Library); r.run(900); r.shot(&name("library"));
+        r.a().invoke_pick_tab(3); r.run(900); r.shot(&name("liked"));
+        r.a().invoke_pick_tab(0); r.run(400);
+        r.a().invoke_open_card("spotify:playlist:pl1".into()); r.run(1500);
+        set(&|a| { let mut d = a.get_detail(); d.title = LONG.into(); d.sub = WHO.into(); a.set_detail(d); });
+        top(r); r.shot(&name("playlist")); r.drag((cx, h * 0.7), (cx, h * 0.7 - 70.0)); r.shot(&name("playlist-scrolled")); r.drag((cx, h * 0.7), (cx, h * 0.2)); r.shot(&name("playlist-songs"));
+        r.a().invoke_open_card("spotify:album:al2".into()); r.run(1500); top(r); r.shot(&name("album"));
+        r.a().set_track_sel(-3); r.a().set_knob_mode(true); r.input(Input::Knob(1)); r.input(Input::Knob(1)); r.shot(&name("album-knob-like")); r.input(Input::Knob(1)); r.shot(&name("album-knob-first")); r.input(Input::Knob(3)); r.shot(&name("album-knob-fourth")); r.a().set_knob_mode(false);
+        r.a().invoke_go(Page::Settings); r.run(300); for _ in 0..3 { top(r); }
+        for i in 0..7 { r.shot(&name(&format!("settings-{i}"))); r.drag((300.0, models::window().1 - 90.0), (300.0, models::window().1 - 90.0 - 120.0)); r.run(300); }
+        set(&|a| a.set_settings(list(vec![
+            Setting { key: "u".into(), title: "Update".into(), note: "Version 10.12.14 is on your phone".into(), value: "Install".into(), kind: "action".into(), on: false },
+            Setting { key: "p".into(), title: "Phone".into(), note: "Samsung Galaxy S24 Ultra of the house, its app isn't connected".into(), value: "Press again to confirm".into(), kind: "action".into(), on: false },
+            Setting { key: "s".into(), title: "Login over USB".into(), note: "Off until you turn it on, and again after a restart".into(), value: "".into(), kind: "switch".into(), on: true },
+            Setting { key: "b".into(), title: "Button 1".into(), note: "Hold it to keep what's playing".into(), value: LONG.into(), kind: "step".into(), on: false }])));
+        r.drag((300.0, 100.0), (300.0, 300.0)); r.shot(&name("settings-long"));
+        r.a().invoke_go(Page::Search); r.a().invoke_clear_query(); r.run(400); r.shot(&name("search-empty"));
+        set(&|a| { a.set_guesses(list(["Wonderfully", "Wonderful", "Wondering", "Watershed"].iter().map(|s| (*s).into()).collect())); }); r.shot(&name("search-guesses"));
+        set(&|a| a.set_guesses(list(vec![])));
+        r.touch("L"); r.touch("o"); r.touch("w"); r.run(1200); r.input(Input::Back); r.shot(&name("search-results"));
+        r.a().invoke_clear_query(); r.run(300); r.input(Input::Back);
+        // the player
+        r.a().set_player_open(true); r.run(600);
+        let songs: [(&str, &str, &str, &str, bool); 7] = [
+            ("short", "Low", "Ada", "Low", true), ("two-lines", "The Long Way Home (With the Windows Down)", "Velvet Static", "Kindling", true),
+            ("long", LONG, WHO, LONG, true), ("no-cover", LONG, WHO, "", false),
+            ("japanese", "夜に駆ける、そして朝が来るまで歩き続ける長い長い道のり", "ずっと真夜中でいいのに。", "ぐされ", true),
+            ("arabic", "أغنية طويلة جدا عن الطريق إلى البيت", "فيروز", "بيروت", true), ("one-word", "Supercalifragilisticexpialidocious", "Supercalifragilisticexpialidocious", "Supercalifragilisticexpialidocious", true)];
+        for (what, title, artist, album, art) in songs {
+            set(&|a| { a.set_title(title.into()); a.set_artist(artist.into()); a.set_album(album.into()); a.set_has_cover(art); a.set_elapsed("1:02:45".into()); a.set_remaining("-1:12:30".into()); a.set_device_name(if art { "Kitchen speaker" } else { "The big speaker in the living room upstairs" }.into()); });
+            r.shot(&name(&format!("player-{what}")));
+        }
+        // over the player and the pages
+        for (what, page) in [("over-player", true), ("over-home", false)] {
+            r.a().set_player_open(page); if !page { r.a().invoke_go(Page::Home); } r.run(500);
+            set(&|a| { a.set_note_title(WHO.into()); a.set_note_text(LONG.into()); a.set_note_app("Messages".into()); a.set_note_has_icon(false); a.set_note_shown(true); }); r.shot(&name(&format!("note-{what}")));
+            set(&|a| { a.set_volume(60); a.set_volume_shown(true); }); r.shot(&name(&format!("note-volume-{what}"))); set(&|a| a.set_volume_shown(false));
+            set(&|a| { a.set_note_shown(false); a.set_call_name(WHO.into()); a.set_call_app("WhatsApp".into()); a.set_call("ringing".into()); }); r.shot(&name(&format!("call-{what}")));
+            set(&|a| a.set_call("running".into())); r.shot(&name(&format!("on-call-{what}")));
+            set(&|a| { a.set_call("".into()); a.set_volume(100); a.set_volume_shown(true); }); r.shot(&name(&format!("volume-{what}")));
+            set(&|a| { a.set_volume_shown(false); a.set_toast("Button 1 now plays The Very Long Way Home and Everything After It".into()); a.set_toast_shown(true); }); r.shot(&name(&format!("toast-{what}")));
+            set(&|a| a.set_toast_shown(false)); r.run(300);
+        }
+        r.a().set_player_open(true); r.run(300);
+        set(&|a| { a.set_lyrics_open(true); a.set_line_count(4); a.set_lyrics_synced(true); a.set_line(1); a.set_lines(list(["One short line", "And then a much longer line that has to go over three rows of the screen before it ends", "", "夜に駆ける"].iter().map(|s| (*s).into()).collect())); }); r.run(500); r.shot(&name("lyrics"));
+        set(&|a| { a.set_line_count(0); a.set_lines(list(vec![])); a.set_lyrics_note("The lyrics service isn't answering. Trying again in a moment.".into()); }); r.shot(&name("lyrics-none"));
+        r.a().set_lyrics_open(false); r.run(400);
+        r.a().invoke_open_sheet(Sheet::Queue); r.run(1200); r.shot(&name("queue"));
+        set(&|a| a.set_queue_count(0)); r.shot(&name("queue-empty")); r.input(Input::Back); r.run(300);
+        r.a().invoke_open_sheet(Sheet::Devices); r.run(1500); r.shot(&name("devices"));
+        set(&|a| a.set_devices(list(vec![Device { id: "a".into(), name: "The big speaker in the living room upstairs".into(), kind: "Speaker".into(), active: true }]))); r.shot(&name("devices-long"));
+        set(&|a| a.set_devices(list(vec![]))); r.shot(&name("devices-none")); r.input(Input::Back); r.run(300);
+        r.a().set_player_open(false); r.a().invoke_go(Page::Home); r.run(400);
+        set(&|a| { a.set_sleep_label("120 min".into()); a.set_clock("12:58".into()); a.set_date("Wednesday, September 30".into()); });
+        r.drag((300.0, 10.0), (300.0, 200.0)); r.shot(&name("quick"));
+        set(&|a| { a.set_on_call(true); a.set_call_name(WHO.into()); a.set_auto_bright(true); }); r.shot(&name("quick-call"));
+        set(&|a| a.set_on_call(false)); r.input(Input::Back); r.run(300);
+        r.input(Input::Top(true)); r.input(Input::Top(false)); r.run(400);
+        set(&|a| { a.set_clock("12:58".into()); a.set_date("Wednesday, September 30".into()); }); r.shot(&name("clock"));
+        set(&|a| a.set_has_track(false)); r.shot(&name("clock-only")); set(&|a| a.set_has_track(true)); r.input(Input::Back); r.run(300);
+        for (what, note) in [("get", "Getting it from your phone. Music goes on. Press Back to stop."), ("put", "Putting it in place. Keep the Car Thing on power until it has restarted by itself.")] {
+            set(&|a| { a.set_update("running".into()); a.set_update_note(note.into()); a.set_update_part(0.4); }); r.shot(&name(&format!("update-{what}")));
+        }
+        set(&|a| { a.set_update("".into()); a.set_temp("".into()); a.set_weather_note("The weather service isn't answering. Trying again in a moment.".into()); }); r.a().invoke_go(Page::Weather); r.shot(&name("weather-none"));
+        // the first start
+        set(&|a| { a.set_page(Page::Setup); a.set_setup_name("ThingRevived".into()); a.set_setup_note("Waiting for your phone. Open the ThingRevived app there.".into()); a.set_pin_device("Samsung Galaxy S24 Ultra of the house".into()); a.set_pin("482 913".into()); });
+        for (what, step) in [("pair", SetupStep::Bluetooth), ("code", SetupStep::Confirm), ("app", SetupStep::Connecting), ("link", SetupStep::Link)] { set(&|a| a.set_step(step)); r.shot(&name(&format!("setup-{what}"))); }
+        set(&|a| { a.set_page(Page::Home); a.set_perf_on(false); });
+    }
+    println!("{} pictures, {} things that don't fit", r.n, r.misfits);
+    std::process::exit(if r.misfits == 0 { 0 } else { 1 });
+}
+
+/// Whatever the knob is on has to be all in view a moment later: after steps in both directions, fast ones, a list
+/// that a finger moved or that still glides, a press, and a list that was filled anew.
+fn knob(r: &mut Rig, size: &str) {
+    let mut seed = 7u32;
+    let mut dice = move |n: u32| { seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345); (seed >> 16) % n };
+    let (w, h) = models::window();
+    let mut bad = 0;
+    for (name, page) in [("home", Page::Home), ("library", Page::Library), ("liked", Page::Library), ("playlist", Page::Detail), ("album", Page::Detail), ("search", Page::Search), ("settings", Page::Settings), ("queue", Page::Home)] {
+        if std::env::var("ONLY").is_ok_and(|o| !o.split(',').any(|x| x == name)) { continue; }
+        r.a().set_knob_mode(false);
+        match name {
+            "library" => { r.a().invoke_go(Page::Library); r.a().invoke_pick_tab(0); }
+            "liked" => { r.a().invoke_go(Page::Library); r.a().invoke_pick_tab(3); }
+            "playlist" => r.a().invoke_open_card("spotify:playlist:pl1".into()),
+            "album" => r.a().invoke_open_card("spotify:album:al2".into()),
+            "search" => { r.a().invoke_go(Page::Search); r.a().invoke_clear_query(); r.run(400); r.touch("L"); r.touch("o"); r.touch("w"); r.run(1200); r.input(Input::Back); }
+            "queue" => { r.a().invoke_go(Page::Home); r.a().set_player_open(true); r.a().invoke_open_sheet(Sheet::Queue); }
+            _ => r.a().invoke_go(page),
+        }
+        r.run(1300);
+        let mut done = vec![];
+        for _ in 0..16 {
+            let what = match dice(9) {
+                0 | 1 => { let n = dice(3) as i32 - 1; r.input(Input::Knob(if n == 0 { 1 } else { n })); "a step" }
+                2 => { r.input(Input::Knob(1 + dice(9) as i32)); "a fast turn on" }
+                3 => { r.input(Input::Knob(-1 - dice(9) as i32)); "a fast turn back" }
+                4 => { for _ in 0..12 { r.input(Input::Knob(1)); } "a long turn" }
+                5 => { let up = dice(2) == 0; let (a, b) = (h * 0.62, h * 0.3); r.drag((w * 0.4, if up { a } else { b }), (w * 0.4, if up { b } else { a })); r.input(Input::Knob(1)); r.input(Input::Knob(1)); "after a finger moved it" }
+                6 => { let a = h * 0.62; r.finger(0, &[(w * 0.4, a), (w * 0.4, a - 30.0), (w * 0.4, a - 70.0), (w * 0.4, a - 110.0)]); r.run(60); r.input(Input::Knob(1)); r.run(30); r.input(Input::Knob(1)); "while it glides" }
+                7 if name == "home" => { r.finger(0, &[(w * 0.6, h * 0.4), (w * 0.5, h * 0.4), (w * 0.3, h * 0.4), (w * 0.15, h * 0.4)]); r.run(50); r.input(Input::Knob(1)); r.input(Input::Knob(1)); "while a shelf glides" }
+                7 => { r.input(Input::Knob(2)); r.input(Input::Knob(-1)); "on and back" }
+                _ => { if name == "home" { app::ui(|s| s.refill()); } else { r.input(Input::Knob(1)); } "filled anew" }
+            };
+            done.push(what);
+            r.run(360);
+            if !r.a().get_knob_mode() { continue; }
+            let ring = crate::fit::ring(r.app.window(), models::scale());
+            if ring != Some(true) {
+                bad += 1;
+                println!("KNOB    {size} {name}, {what}: {}", if ring.is_none() { "nothing is marked" } else { "not all in view" });
+                r.shot(&format!("{size}-knob-{name}-{bad}"));
+                if bad > 12 { break; }
+            }
+        }
+        r.input(Input::Back); if name == "queue" { r.a().set_player_open(false); }
+    }
+    r.misfits += bad;
+    if bad == 0 { println!("ok      {size}: what the knob is on is always in view"); }
+    r.a().set_knob_mode(false); r.a().invoke_go(Page::Library); r.a().invoke_pick_tab(0); r.a().invoke_go(Page::Home); r.run(400);
 }

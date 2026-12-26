@@ -18,6 +18,7 @@ chown -R 0:0 "$W/etc" "$W/usr/lib/thingrevived"
 chown 0:42 "$W/etc/shadow"
 install -m 755 "$BUILD/thingrevived" "$W/usr/bin/thingrevived"
 install -m 644 "$TOP/LICENSE" "$TOP/NOTICE.md" "$W/usr/share/thingrevived/"
+sed -n 's/^version = "\(.*\)"/\1/p' "$TOP/app/Cargo.toml" | head -1 > "$W/usr/share/thingrevived/version"
 
 # Broadcom's radio firmware. Proprietary: fetched at build time, never kept in this repository.
 if [ ! -f "$BUILD/BCM20703A2.hcd" ]; then

@@ -15,6 +15,8 @@ public interface Phone {
 
     /** The cover that the phone's own player shows for this song, or null. */
     byte[] coverNow(String title, String artist);
+    /** Whether that picture is no cover but the sign that a player shows while it has none: a few flat greys. */
+    default boolean plain(byte[] jpeg) { return false; }
 
     /** Spotify's own player on this phone: play, pause, next, previous or seek. False if it isn't there. */
     boolean control(String what, long ms);

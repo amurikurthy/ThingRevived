@@ -20,6 +20,7 @@ component Slide inherits Rectangle {
   property <float> t: root.on ? 1 : 0;
   animate t { duration: root.on ? 200ms : 0ms; easing: ease-out; }
   visible: root.on;
+  y: 0px;
   x: (1 - root.t) * 28px;
   @children
   if root.t < 1: Rectangle { background: Theme.bg.with-alpha(0.75 * (1 - root.t)); }
@@ -39,7 +40,7 @@ component Setup inherits Rectangle {
     Text { x: 28px; y: root.height - 40px; width: root.width - 56px; text: App.setup-note; font-size: 18px; color: Theme.accent; overflow: elide; }
   }
   if App.step == SetupStep.confirm: Rectangle {
-    Text { x: 28px; y: 50px; width: 540px; text: "Pair with " + App.pin-device + "?"; font-size: 32px; font-weight: 700; color: Theme.text; overflow: elide; }
+    Text { x: 28px; y: 50px; width: root.width - 28px - Theme.knob; text: "Pair with " + App.pin-device + "?"; font-size: 32px; font-weight: 700; color: Theme.text; overflow: elide; }
     Text { x: 28px; y: 104px; text: "Your phone should show this code"; font-size: 21px; color: Theme.dim; }
     Text { x: 28px; y: 134px; text: App.pin; font-size: 80px; font-weight: 700; color: Theme.text; letter-spacing: 6px; }
     HorizontalLayout { x: 28px; y: root.height - 100px; height: 60px; spacing: 14px; Pill { height: 60px; width: 190px; primary: true; text: "Codes match"; clicked => { App.confirm-pin(true); } } Pill { height: 60px; width: 150px; text: "Cancel"; clicked => { App.confirm-pin(false); } } }
@@ -52,21 +53,24 @@ component Setup inherits Rectangle {
   if App.step == SetupStep.link: Rectangle {
     Text { x: 28px; y: 50px; width: root.width - 28px - Theme.knob; text: "Link Spotify on your phone"; font-size: 34px; font-weight: 700; color: Theme.text; overflow: elide; }
     Text { x: 28px; y: 104px; width: root.width - 28px - Theme.knob; wrap: word-wrap; text: "For your playlists, albums, search and likes. In the ThingRevived app, tap Link Spotify, then Agree. This screen goes on by itself."; font-size: 20px; color: Theme.text; }
-    Text { x: 28px; y: 196px; width: root.width - 28px - Theme.knob; text: App.setup-note; font-size: 18px; color: Theme.accent; }
+    Text { x: 28px; y: 196px; width: root.width - 56px; overflow: elide; text: App.setup-note; font-size: 18px; color: Theme.accent; }
     Pill { x: 28px; y: root.height - 100px; width: 220px; text: "Use it without"; clicked => { App.skip-link(); } }
   }
 }
 
 component Tile inherits Rectangle {
   in property <int> index; in property <image> icon; in property <string> name; in property <string> value; in property <bool> on;
-  height: 70px; border-radius: 16px;
+  border-radius: 16px;
   cache-rendering-hint: true;
   background: t.pressed ? #ffffff33 : (root.on ? Theme.accent.with-alpha(0.25) : Theme.raised2);
   border-width: App.knob-mode && App.quick-sel == root.index ? 3px : 0px; border-color: Theme.accent;
   animate background { duration: Theme.quick; }
-  Icon { x: 14px; size: 28px; tone: root.on || (App.quick-edit && App.quick-sel == root.index) ? Theme.accent : Theme.text; source: root.icon; }
-  Text { x: 54px; y: root.value == "" ? 24px : 14px; width: parent.width - 60px; text: root.name; font-size: 17px; font-weight: 600; color: Theme.text; overflow: elide; }
-  Text { x: 54px; y: 37px; width: parent.width - 60px; text: root.value; font-size: 16px; color: App.quick-edit && App.quick-sel == root.index ? Theme.accent : Theme.dim; overflow: elide; }
+  Icon { x: 16px; size: 30px; tone: root.on || (App.quick-edit && App.quick-sel == root.index) ? Theme.accent : Theme.text; source: root.icon; }
+  VerticalLayout {
+    x: 60px; width: parent.width - 72px; alignment: center; spacing: 1px;
+    Text { text: root.name; font-size: 18px; font-weight: 600; color: Theme.text; overflow: elide; }
+    if root.value != "": Text { text: root.value; font-size: 16px; color: App.quick-edit && App.quick-sel == root.index ? Theme.accent : Theme.dim; overflow: elide; }
+  }
   t := TouchArea { clicked => { App.knob-mode = false; App.quick-do(root.index); } }
 }
 
@@ -91,14 +95,13 @@ component Quick inherits Rectangle {
     }
   }
   Rectangle { x: 16px; y: 54px; width: root.w; height: 52px; border-radius: 26px; border-width: App.knob-mode && App.quick-sel == 0 ? 3px : 0px; border-color: Theme.accent; }
-  property <length> third: (root.w - 14px) / 3;
-  property <length> half: (root.w - 7px) / 2;
-  Tile { index: 1; x: 16px; y: 113px; width: root.third; icon: @image-url("icons/sun.svg"); name: "Auto bright"; value: App.auto-bright ? "On" : "Off"; on: App.auto-bright; }
-  Tile { index: 2; x: 23px + root.third; y: 113px; width: root.third; icon: @image-url("icons/timer.svg"); name: "Sleep timer"; value: App.sleep-label; on: App.sleep-label != "Off"; }
-  Tile { index: 3; x: 30px + root.third * 2; y: 113px; width: root.third; icon: App.playing ? @image-url("icons/pause.svg") : @image-url("icons/play.svg"); name: App.playing ? "Pause" : "Play"; }
-  Tile { index: 4; x: 16px; y: 186px; width: root.half; icon: App.on-call ? @image-url("icons/phone.svg") : @image-url("icons/moon.svg"); name: App.on-call ? "Hang up" : "Clock screen"; value: App.on-call ? App.call-name : ""; on: App.on-call; }
-  Tile { index: 5; x: 23px + root.half; y: 186px; width: root.half; icon: @image-url("icons/settings.svg"); name: "Settings"; }
-  Rectangle { x: (root.width - 40px) / 2; y: 261px; width: 40px; height: 5px; border-radius: 2.5px; background: #ffffff40; }
+  property <length> wide: (root.w - 10px) / 2;
+  property <length> high: (root.height - 116px - 10px - 20px) / 2;
+  Tile { index: 1; x: 16px; y: 116px; width: root.wide; height: root.high; icon: @image-url("icons/sun.svg"); name: "Auto bright"; value: App.auto-bright ? "On" : "Off"; on: App.auto-bright; }
+  Tile { index: 2; x: 26px + root.wide; y: 116px; width: root.wide; height: root.high; icon: @image-url("icons/timer.svg"); name: "Sleep timer"; value: App.sleep-label; on: App.sleep-label != "Off"; }
+  Tile { index: 3; x: 16px; y: 126px + root.high; width: root.wide; height: root.high; icon: App.on-call ? @image-url("icons/phone.svg") : @image-url("icons/moon.svg"); name: App.on-call ? "Hang up" : "Clock screen"; value: App.on-call ? App.call-name : ""; on: App.on-call; }
+  Tile { index: 4; x: 26px + root.wide; y: 126px + root.high; width: root.wide; height: root.high; icon: @image-url("icons/settings.svg"); name: "Settings"; }
+  Rectangle { x: 16px + (root.w - 40px) / 2; y: root.height - 12px; width: 40px; height: 5px; border-radius: 2.5px; background: #ffffff40; }
 }
 
 export component MainWindow inherits Window {
@@ -110,6 +113,8 @@ export component MainWindow inherits Window {
 
   property <bool> clock: App.sheet == Sheet.saver;
   property <bool> plain: App.page != Page.setup && !root.clock;
+  // a pop-up or a call is where the time and the weather are
+  property <bool> card: note.y > -note.height || call.y > -call.height;
   property <bool> covered: App.player-open && player.y == 0px;
   if App.page != Page.setup: Rectangle {
     // fully hidden while the player covers it, so the GPU draws one layer, not two
@@ -147,24 +152,25 @@ export component MainWindow inherits Window {
   keyboard := Keyboard { up: App.keyboard && App.page == Page.search && !App.player-open && App.sheet == Sheet.none && !App.quick; }
   sheets := Sheets { width: 100%; height: 100%; }
   // the status bar: the same on every screen but the setup and the clock
-  if root.plain: Rectangle { x: 76px; y: 0px; width: 220px; height: Theme.top; cache-rendering-hint: true; HorizontalLayout {
+  if root.plain && !root.card: Rectangle { x: 76px; y: 0px; width: 160px; height: Theme.top; cache-rendering-hint: true; HorizontalLayout {
     spacing: 7px; alignment: start;
     Text { text: App.clock; font-size: 18px; font-weight: 600; color: #ffffffd8; vertical-alignment: center; }
     if App.temp != "": Rectangle { width: 26px; Icon { x: 7px; size: 19px; tone: #ffffffc8; source: Icons.weather(App.sky); } }
     if App.temp != "": Text { text: App.temp; font-size: 18px; font-weight: 600; color: #ffffffb8; vertical-alignment: center; }
   } }
-  if root.plain: Rectangle { x: root.width - Theme.knob - 290px; width: 284px; y: 0px; height: Theme.top; cache-rendering-hint: true; HorizontalLayout {
+  if root.plain && !root.card: Rectangle { x: root.width - Theme.knob - 266px; width: 260px; y: 0px; height: Theme.top; cache-rendering-hint: true; HorizontalLayout {
     spacing: 6px; alignment: end;
-    if !App.online: Text { text: App.app-on ? "Phone is offline" : (App.phone-on ? "Connecting to the phone app" : "Phone not connected"); font-size: 16px; font-weight: 600; color: Theme.warn; vertical-alignment: center; }
+    if !App.online: Text { text: App.app-on ? "Phone is offline" : (App.phone-on ? "Connecting" : "Phone not connected"); font-size: 16px; font-weight: 600; color: Theme.warn; vertical-alignment: center; }
     Rectangle { width: 18px; Icon { size: 19px; tone: App.phone-on ? #ffffffb8 : #ffffff50; source: @image-url("icons/bluetooth.svg"); } }
     Rectangle { width: 18px; Icon { size: 19px; tone: App.online ? #ffffffb8 : #ffffff50; source: @image-url("icons/phone.svg"); } }
     if App.phone-battery >= 0: Text { text: App.phone-battery + "%"; font-size: 17px; font-weight: 600; color: App.phone-battery <= 15 ? Theme.warn : #ffffffb8; vertical-alignment: center; }
   } }
 
   // quick settings, pulled down from the status bar
-  property <length> qh: 274px;
+  // down to the bar with the song, so that nothing of the page looks out from under it
+  property <length> qh: root.height - 64px;
   if root.plain && quick.y > -root.qh: Rectangle {
-    Rectangle { background: #000000.with-alpha(0.55 * (1 + quick.y / root.qh)); }
+    Rectangle { background: #000000.with-alpha(0.7 * (1 + quick.y / root.qh)); }
     TouchArea { clicked => { App.quick-open(false); } }
   }
   quick := Quick {
@@ -182,7 +188,8 @@ export component MainWindow inherits Window {
   if App.page == Page.setup: Setup { }
 
   volume := Rectangle {
-    property <length> home: 20px; property <length> away: -72px;
+    // under a pop-up or a call, not behind it
+    property <length> home: App.call != "" ? 82px : App.note-shown ? 74px : Theme.top + 4px; property <length> away: -72px;
     x: (root.width - self.width) / 2; y: App.volume-shown ? self.home : self.away; width: 360px; height: 60px; border-radius: 30px; background: Theme.raised2;
     visible: self.y > -70px;
     animate y { duration: 200ms; easing: ease-out; }
@@ -191,8 +198,9 @@ export component MainWindow inherits Window {
     Text { x: 300px; width: 44px; text: App.volume; font-size: 18px; font-weight: 700; color: Theme.text; horizontal-alignment: right; vertical-alignment: center; }
   }
   toast := Rectangle { cache-rendering-hint: true;
-    property <length> home: 16px; property <length> away: -60px;
-    x: (root.width - self.width) / 2; y: App.toast-shown ? self.home : self.away; width: min(520px, tt.preferred-width + 52px); height: 50px; border-radius: 25px; background: Theme.text;
+    // under a pop-up or a call, not behind it
+    property <length> home: App.call != "" ? 82px : App.note-shown ? 74px : Theme.top + 4px; property <length> away: -60px;
+    x: (root.width - self.width) / 2; y: App.toast-shown ? self.home : self.away; width: min(520px, root.width - 2 * Theme.knob - 12px, tt.preferred-width + 52px); height: 50px; border-radius: 25px; background: Theme.text;
     visible: self.y > -58px;
     animate y { duration: 220ms; easing: ease-out; }
     tt := Text { x: 24px; width: parent.width - 48px; text: App.toast; font-size: 17px; font-weight: 600; color: Theme.bg; vertical-alignment: center; horizontal-alignment: center; overflow: elide; }

@@ -28,15 +28,14 @@ emulators. See [What is tested](#what-is-tested) before you flash.
 - **Calls and notifications** as a small card on top, from the apps you pick. The screen under it stays
   in use, and Back puts it away
 - **A bar on top** with the time, the weather, and whether your phone is there, online and charged
-- **Quick settings**: pull down from the top, or hold the button on top, for brightness, sleep timer,
-  play and pause
+- **Quick settings**: pull down from the top, or hold the button on top, for brightness, the sleep timer
+  and the clock screen
 - **Everything from the knob**: turn to move, press to choose. Hold it on the player to reach every
   button there. In Settings, press a row, turn to change it, press again to leave
-- **Four sizes** for everything on screen, each with nothing to tap behind the knob
+- **Four sizes** for everything on screen, Extra large to start with, each with nothing to tap behind the knob
 - **A keyboard** laid out as on an Android phone, below the knob: rows set in by half a key, held letters
   for digits and signs, and keys that count when the finger lands beside them. Swipe over the letters to
-  write a word at once, tap in the text to put the cursor there, or press the microphone and say it.
-  It goes away when you scroll
+  write a word at once, or tap in the text to put the cursor there. It goes away when you scroll
 - **Updates from the phone**, over Bluetooth, with the version before kept to go back to
 - Four preset buttons: hold one to save what is playing, or let it open a page or control playback
 - A clock screen and automatic brightness
@@ -74,7 +73,6 @@ app, and the app gets Spotify ready, so the last song, its cover and its lyrics 
 | Nearby devices | Talking to the Car Thing | Nothing works |
 | Notification access (a switch in Settings) | The song on in any app, calls, and pop-ups | Spotify still works, but controls answer slower, and the rest is missing |
 | Phone calls | Answering and hanging up. It can't place calls or see your call list | You see who calls, and answer on the phone |
-| Microphone | The microphone key on the Car Thing's keyboard. The Car Thing's own microphones listen while that key is lit, and the phone's speech service turns it into words. Android asks for this even though the phone's microphone stays off | You type |
 | Notifications | The quiet note Android wants while an app stays connected | It still works |
 | Companion device (you pick the Car Thing from Android's list) | Starting by itself | Open the app to connect |
 | Installing apps (Android asks when you press Update) | Updating this app | Install the new APK by hand |
@@ -88,11 +86,6 @@ makers add battery saving that puts apps to sleep; if it stops connecting by its
 It never asks for location, contacts, messages, the call list or files. What your notifications say goes to
 the Car Thing and nowhere else, and is never saved or logged. Android itself hides sign-in codes from apps
 like this one.
-
-What you say to the microphone key is held in memory until the words are there, and never saved here. The
-phone's own on-device speech service is asked first. Where a phone has none, its usual one is, which on most
-phones is Google's and may send the sound over the internet. If Android wants to see an app that listens,
-a small window opens on the phone meanwhile. The words only fill the text box.
 
 The app is not an internet connection for the Car Thing. It answers a fixed list of questions, such as
 "this album" or "the weather here" ([the list](docs/PLAN.md#the-link)), and makes those requests itself.
@@ -149,8 +142,9 @@ again or go back to stock. The projects this builds on describe it that way.
 
 ### Later versions
 
-1. Install the newer app over the old one. If this project publishes its releases, the app says when there
-   is one and gets it itself.
+1. The app looks every few hours whether [the releases](https://github.com/amurikurthy/ThingRevived/releases)
+   have a newer one. It says so and gets it, and Android asks before it installs. The APK from that page,
+   opened on the phone, does the same.
 2. The app then says that it brings a newer Car Thing. Press **Update the Car Thing**, or **Install** in
    the Car Thing's Settings.
 

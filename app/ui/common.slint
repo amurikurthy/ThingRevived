@@ -237,11 +237,9 @@ export global App {
   in property <[Dot]> glide;             // where a finger has just been that glides over the keys, in keys and rows
   in property <[string]> guesses;        // the word it meant, and others that it may have meant
   callback guess(int);
-  in property <bool> listening;          // the microphone key is lit
-  in property <float> loud;
-  in property <string> heard;            // what it has understood so far
   callback scrolled();                   // by a finger
   callback in-view(string, int, int);    // a list, the first row of it on screen, and how many fit
+  in property <int> turns;               // goes up when the knob's selection has to be in view
   callback point(int);                   // a shelf was touched beside its cards
   callback seek-line(int);
   callback confirm-pin(bool);
@@ -319,6 +317,12 @@ export component Art inherits Rectangle {
   if root.has-art: Image { width: 100%; height: 100%; source: root.art; }
 }
 
+// Takes the hard end off a list that goes on under the bars.
+export component Edge inherits Rectangle {
+  in property <bool> left;
+  background: root.left ? @linear-gradient(90deg, Theme.bg 0%, Theme.bg.with-alpha(0) 100%) : @linear-gradient(180deg, Theme.bg 0%, Theme.bg.with-alpha(0) 100%);
+}
+
 // Follows a selected item with an eased scroll that never fights a finger.
 export component Follow inherits Rectangle {
   in-out property <length> pos;          // two-way bound to a Flickable viewport
@@ -328,7 +332,8 @@ export component Follow inherits Rectangle {
   animate eased { duration: root.jump ? 0ms : 220ms; easing: ease-out; }
   changed eased => { if (root.on) { root.pos = root.eased; } }
   public function to(target: length) {
-    if (!root.on) { root.jump = true; root.eased = root.pos; }
+    // a finger may have moved the list since: it goes on from where the list is, also to a place it was at before
+    if (!root.on || abs(root.pos - root.eased) > 0.5px) { root.jump = true; root.eased = root.pos; }
     root.jump = false; root.on = true; root.eased = target;
   }
   public function release() { root.on = false; }

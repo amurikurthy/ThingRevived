@@ -73,7 +73,7 @@ public final class Questions {
     private Object coverNow(String title, String artist) {
         byte[] b = phone.coverNow(title, artist);
         if (b == null) return JSONObject.NULL;
-        String name = "phone:" + Integer.toHexString(java.util.Arrays.hashCode(b)) + "-" + b.length;
+        String name = "phone:" + Integer.toHexString(java.util.Arrays.hashCode(b)) + "-" + b.length + (phone.plain(b) ? "-plain" : "");
         if (own.size() > 12) own.clear();
         own.put(name, b);
         return name;

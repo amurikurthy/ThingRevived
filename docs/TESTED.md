@@ -1,7 +1,7 @@
 # What is tested, and what is not
 
-ThingRevived 0.3.0 and 0.3.1, December 26, 2026. **It is being tested and is not released.** What ran on
-a real Car Thing so far is 0.2.1, and a first test version of 0.3.
+ThingRevived 0.3.2, December 26, 2026. On a real Car Thing so far: 0.2.1, a first test version of 0.3, 0.3.0
+flashed, and 0.3.1 as an update from the phone app.
 
 ## On a real Car Thing, version 0.2.1
 
@@ -39,6 +39,23 @@ chip. What fell short, and what has been done about it since, still to be measur
 | Opening the lyrics | 45, 34 | A whole song's lines were set as they slid in | Set when they arrive |
 | Opening the queue | 35, 60 | The page behind was mixed again for every drawing | Covered instead |
 
+## On a real Car Thing, version 0.3.1
+
+The same movements and more, at Extra large, twice.
+
+| | First time | Second time |
+|---|---|---|
+| Movements with 60 shown a second and none late | 37 of 39 | 39 of 44 |
+| Late pictures in all | 2 | 10 |
+| Longest wait | 33 ms | 33 ms |
+| Drawn a second | 56 to 115 | 60 to 112 |
+
+The late ones came when a finger flung the Library, a playlist's songs or a shelf on Home. A drawing with a new
+row in it takes 8 to 11 ms there, and one without 3 to 4. What takes the time is setting its letters, and that is still
+so in 0.3.2. Many movements were drawn 60 times a second and not 120: an animation that had nothing new to show
+for the second drawing went without it. From 0.3.2 it gets one, not yet measured there. The queue and some of
+the shelf's steps had nothing to scroll. From 0.3.2 the run brings its own.
+
 The panel has one mode, 60 pictures a second. That is all it can physically show. The app draws up to twice for
 each and the panel gets the newest.
 
@@ -61,34 +78,34 @@ times only mean something beside each other. "Before" is 0.3 before cards, rows 
 
 The first picture of a page that has not been open since the start takes 1 to 3 ms there.
 
-**This is not yet a claim that 0.3 is smooth on the Car Thing.** That takes the same measurement there with the
-next version, which `docs/USB.md` describes.
+**This is not yet a claim that every movement is smooth on the Car Thing.** That takes the same measurement there
+with each version, which `docs/USB.md` describes.
 
 ## Tested here
 
 | What | How | Result |
 |---|---|---|
-| The link's format, updates and their signatures, Bluetooth messages, a phone that is slow to answer, lyric timing, forecasts, settings, touch, keyboard, words from a swipe, loudness of the microphones, pacing | `cargo test` | 48 of 48 pass |
-| Every screen at all four sizes, by touch and by knob, with all data through the phone app's own code, over a link held to 150 KB a second | `tests/app.sh`: against stand-ins for Spotify, LRCLIB, MusicBrainz and Open-Meteo, with invented music | All checks pass, 73 pictures |
+| The link's format, updates and their signatures, Bluetooth messages, a phone that is slow to answer, lyric timing, forecasts, settings, touch, keyboard, words from a swipe, pacing | `cargo test` | 47 of 47 pass |
+| Every screen at all four sizes, by touch and by knob, with all data through the phone app's own code, over a link held to 150 KB a second | `tests/app.sh`: against stand-ins for Spotify, LRCLIB, MusicBrainz and Open-Meteo, with invented music | All checks pass, 72 pictures |
 | Thumbs on Home: arcs, slants, slow starts, short flicks, a turn on the way, a touch that stops a shelf or comes right after a swipe | the same | Each moves what it is meant for, and none opens an album |
-| Typing by voice, from the key to the search | the same, with a tone for the microphones and a stand-in for the phone's speech service | Pass |
+| Nothing overlaps, is cut off or sits under the knob: some 65 screens at each of the four sizes, with very long and odd names | `GALLERY=0123 tests/app.sh`, which walks through everything on screen and measures it, and then a look at the pictures | Passes |
+| What the knob is on ends up all in view: Home, Library, liked songs, a playlist, an album, Search, Settings, the queue, at each size, with slow and fast turns, after a finger, while a list glides, and when a shelf is filled anew | the same | Passes |
 | Swipe typing | 51 words, each swiped ten times by a made-up sloppy finger | 84% right at once, 99% among the four words offered |
 | Without linking Spotify: song, cover, lyrics, queue, shuffle, repeat and like through the phone's own player | the same | Pass |
-| The Android app: screens, sign-in, notifications, calls, players, waking Spotify, updates | `phone/test.sh`: the app's own classes on Android 16's code, with Robolectric standing in for the hardware | 15 of 15 pass |
+| The Android app: screens, sign-in, notifications, calls, players, waking Spotify, updates | `phone/test.sh`: the app's own classes on Android 16's code, with Robolectric standing in for the hardware | 14 of 14 pass |
 | The 0.3 app on the 0.2.1 system, started the way `docs/USB.md` says | in the emulator, over its network cable | Starts, draws, and goes through every screen |
 | Flashing the ZIP with Terbium's own code | `tests/terbium/check.sh`, onto a pretend device, empty and with 0.2.1 in use, which then starts in the emulator | Every step runs, it starts, and what was set up in 0.2.1 is kept |
 | Setting it up: pairing, the phone app, home, library | two emulated machines joined by an emulated radio, `tests/phone/run.sh` | Pass, and both find each other again after a restart |
 | An update from the phone app, 0.3.0 to a made-up 0.3.1 | the same, over the emulated Bluetooth, from the row in Settings | 8.3 MB come over, it installs, starts, and the phone is connected again with everything as it was |
 | The real 0.3.1 onto 0.3.0, where the clock and the song's title came in seconds late after a start on a slow machine | the same | It installs, and they are there within seconds of the first picture |
+| 0.3.2 onto 0.3.1, pressed in Settings | the same | 8.4 MB come over, it starts at Extra large with the pairing, the phone and Spotify kept |
 | An update whose app does not start | the same | It is tried twice, and then the version before starts again, with the phone connected |
 | Power lost while an update installs, at four moments, and at two right after | the emulated machine is stopped dead and started again | During it: the old version starts, and a second try works. After it: the new one starts |
-| The recording code for the microphones | in the emulator, on Linux's own sound loop | Opens, and reads at the right pace |
 | No Spotify IDs in the repository, its history or the ZIP | `tools/check_ids.py` | None found |
 
 ## Only a real phone and a real Car Thing can show
 
 - **Smoothness.** The emulator draws on the processor, so its numbers say nothing about the Car Thing.
-- **The microphones**, and how well the phone's own speech service understands them. The emulator has neither.
 - **The app on a real phone**: Android's own Bluetooth, waking up when the Car Thing calls, starting Spotify,
   and how a phone maker's battery saving treats it.
 - **The speed of the link**, and so how long an update takes.

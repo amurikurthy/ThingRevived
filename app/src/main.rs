@@ -11,7 +11,6 @@ mod keys;
 mod kms;
 mod link;
 mod lyrics;
-mod mic;
 mod models;
 mod net;
 #[cfg_attr(not(target_arch = "aarch64"), allow(dead_code))]
@@ -19,6 +18,8 @@ mod pace;
 #[cfg_attr(not(target_arch = "aarch64"), allow(dead_code))]
 mod perf;
 mod settings;
+#[cfg(feature = "shots")]
+mod fit;
 #[cfg(feature = "shots")]
 mod shots;
 mod spotify;
@@ -42,7 +43,7 @@ fn main() {
         kms::Kms::install().expect("no display");
         let w = MainWindow::new().expect("no display");
         app::start(&w, true);
-        input::start(|i| app::ui(move |s| s.input(i)));
+        input::start(app::input);
         // the service manager marks this boot good once the first picture is up
         slint::Timer::single_shot(std::time::Duration::from_millis(500), || { let _ = std::fs::write("/run/thingrevived/ready", "1"); });
         w.run().expect("display lost");

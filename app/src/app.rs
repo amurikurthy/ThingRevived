@@ -33,6 +33,14 @@ thread_local! { static STATE: RefCell<Option<State>> = const { RefCell::new(None
 
 /// Runs on the UI thread with the state. Safe to call from any thread.
 pub fn ui(f: impl FnOnce(&mut State) + Send + 'static) { let _ = slint::invoke_from_event_loop(move || with(f)); }
+/// The knob and the buttons.
+pub fn input(i: Input) {
+    let _ = slint::invoke_from_event_loop(move || {
+        let w = STATE.with(|s| s.borrow().as_ref().and_then(|s| s.window.upgrade()));
+        if let (Input::Knob(_), Some(w)) = (&i, w) { finger::halt(w.window()); }
+        with(|s| s.input(i));
+    });
+}
 fn with(f: impl FnOnce(&mut State)) { STATE.with(|s| if let Ok(mut s) = s.try_borrow_mut() { if let Some(s) = s.as_mut() { f(s) } }) }
 
 type Job = Box<dyn FnOnce() + Send>;
@@ -64,7 +72,9 @@ impl Clock {
 #[derive(Default)]
 struct BtSide { phone: Option<String>, song: avrcp::Song, clock: Clock, shuffle: Option<bool>, repeat: Option<u8>, liked: Option<bool>, queue: bool, media: bool,
     /// the phone app is there, whether its phone is online, and which player it tells about
-    app: bool, app_online: bool, player: Option<Playing>, days: i64 }
+    app: bool, app_online: bool, player: Option<Playing>, days: i64,
+    /// changes with the picture that the player shows
+    cover: i64 }
 /// A player on the phone, which may be any app.
 #[derive(Clone, Default)]
 struct Playing { name: String, seek: bool }
@@ -146,8 +156,6 @@ pub struct State {
     /// where a finger has been on the keys, whether it glides, what words there are, what it may have meant,
     /// and the place and length of the word that was put in
     way: Vec<(f32, f32)>, gliding: bool, words: Option<Arc<Words>>, guesses: Vec<String>, last_word: Option<(usize, usize)>,
-    /// while it listens: which time this is, and whether the microphones stay on
-    voice: Option<(i64, Arc<AtomicBool>)>,
     /// where the next letter goes, and how wide the text is up to each
     cursor: usize, widths: Vec<f32>,
     /// the shelf that a finger moved last, and for each list the first row on screen and how many fit
@@ -331,8 +339,13 @@ impl State {
     fn want_cover(&mut self, title: String, artist: String, album: String) {
         if !self.online { return self.retry("cover"); }
         let key = self.shown_song.clone();
+        let sp = self.linked().then(|| self.spotify.clone());
         self.job(move || {
-            let r = art::find_cover(&title, &artist, &album);
+            // Spotify itself, if it is linked, by the names that the phone gives
+            let by = artist.split([',', ';']).next().unwrap_or("").trim().to_lowercase();
+            let same = |t: &str| crate::lyrics::plain_title(t).to_lowercase();
+            let r = art::find_cover(&title, &artist, &album, || sp.as_ref()?.search(&format!("{title} {by}")).ok()?.into_iter()
+                .find(|i| i.kind() == "track" && same(&i.title) == same(&title) && i.sub.to_lowercase().contains(&by)).map(|i| i.art));
             ui(move |s| {
                 let now = s.shown_song == key;
                 match r {
@@ -703,7 +716,19 @@ impl State {
         self.shelves = shelves.iter().map(|(_, i)| (i.clone(), 0)).collect();
         self.look();
         let v: Vec<Shelf> = shelves.into_iter().map(|(t, i)| Shelf { title: t.into(), cards: ModelRc::from(Cards::new(&self.art, CARD, i)) }).collect();
-        self.on(|a| a.set_shelves(ModelRc::new(VecModel::from(v))));
+        self.on(|a| {
+            // the knob stays on a card that is still there
+            let s = a.get_home_shelf().clamp(0, (v.len() as i32 - 1).max(0));
+            let n = v.get(s as usize).map_or(0, |s| s.cards.row_count() as i32);
+            a.set_home_shelf(s); a.set_home_card(a.get_home_card().clamp(0, (n - 1).max(0)));
+            a.set_shelves(ModelRc::new(VecModel::from(v)));
+        });
+        self.settle();
+    }
+    /// Has what the knob is on brought into view again, once what is new has been laid out.
+    fn settle(&mut self) {
+        if self.on(|a| a.get_knob_mode()) != Some(true) { return; }
+        self.later("settle", 40, |s| { s.on(|a| a.set_turns(a.get_turns() + 1)); });
     }
 
     /// Tells the cover loader what the home page is showing, so those come first.
@@ -764,6 +789,7 @@ impl State {
         let loading = self.linked() && !self.tabs[t].loaded;
         let empty = if self.linked() { ["No playlists yet", "No saved albums yet", "You don't follow any artists yet"][t] } else { "Link Spotify in the phone app to see your library here" };
         self.on(|a| { a.set_grid(ModelRc::from(g)); a.set_grid_count(n); a.set_grid_sel(0); a.set_grid_loading(loading); a.set_grid_empty(empty.into()); });
+        self.settle();
         if loading { self.load_tab(t); }
     }
     fn show_liked(&self) {
@@ -911,6 +937,7 @@ impl State {
             Page::Detail => {
                 let m = self.songs.clone();
                 self.on(|a| { a.set_track_count(m.row_count() as i32); a.set_tracks_art(m.show_art); a.set_tracks(ModelRc::from(m)); });
+                self.settle();
                 self.show_hidden();
             }
             _ => {}
@@ -947,7 +974,7 @@ impl State {
         if i == Input::Back && self.note.is_some() { return self.hide_note(); }
         if slept && !matches!(i, Input::Knob(_) | Input::Top(_)) { self.on(|a| a.set_sheet(Sheet::None)); return; }
         match i {
-            Input::Knob(n) => self.turn(n),
+            Input::Knob(n) => { self.turn(n); self.settle(); }
             Input::Press(true) => {
                 // on the player a long press does something else, so a short one counts when it ends
                 let player = self.on(|a| a.get_player_open() && a.get_sheet() == Sheet::None && !a.get_quick() && a.get_player_sel().is_empty()).unwrap_or(false);
@@ -974,7 +1001,7 @@ impl State {
         let step = |v: i32, lo: i32, len: i32| (v + n).clamp(lo, (len - 1).max(lo));
         if page != Page::Setup && self.on(|a| a.get_quick()) == Some(true) {
             let (at, edit) = self.on(|a| { a.set_knob_mode(true); (a.get_quick_sel(), a.get_quick_edit()) }).unwrap_or_default();
-            return match (edit, at) { (true, 0) => self.set_bright(self.settings.brightness + n * 5), (true, _) => self.set_sleep(n), _ => { self.on(|a| a.set_quick_sel(step(at, 0, 6))); } };
+            return match (edit, at) { (true, 0) => self.set_bright(self.settings.brightness + n * 5), (true, _) => self.set_sleep(n), _ => { self.on(|a| a.set_quick_sel(step(at, 0, 5))); } };
         }
         if sheet == Sheet::None && player && self.on(|a| !a.get_player_sel().is_empty()) == Some(true) { return self.move_on_player(n); }
         if sheet == Sheet::Saver || (sheet == Sheet::None && player) { return self.turn_volume(n); }
@@ -1041,6 +1068,7 @@ impl State {
         let first = self.shelves.get(i as usize).map_or(0, |x| x.1 as i32);
         self.touched_shelf = None;
         self.on(|a| { a.set_home_shelf(i); a.set_home_card(first); a.set_knob_mode(true); });
+        self.settle();
     }
 
     fn press(&mut self) {
@@ -1201,62 +1229,6 @@ impl State {
         self.show_guesses(g);
     }
 
-    // ---- typing by voice --------------------------------------------------------------------
-
-    /// The microphones are on until the phone says that the sentence is over, the key is pressed again, or
-    /// a quarter of a minute has gone. The phone turns what they hear into words.
-    fn listen(&mut self) {
-        let Some(l) = link::current() else { return self.toast("Your phone isn't connected") };
-        let id = jiff::Timestamp::now().as_millisecond();
-        let on = Arc::new(AtomicBool::new(true));
-        self.voice = Some((id, on.clone()));
-        self.on(|a| { a.set_heard("".into()); a.set_loud(0.0); a.set_listening(true); });
-        std::thread::spawn(move || {
-            let mut m = match crate::mic::Mic::open() { Ok(m) => m, Err(e) => { eprintln!("mic: {e}"); return ui(move |s| s.voice_over(id, "The microphones can't be used")); } };
-            let mut n = 0;
-            while n < 150 && on.load(Ordering::Relaxed) {
-                let Ok((sound, loud)) = m.hear() else { break };
-                l.tell(json!({ "news": "voice", "id": id, "n": n, "pcm": crate::mic::text(&sound) }));
-                n += 1;
-                ui(move |s| { s.on(|a| a.set_loud(loud)); });
-            }
-            drop(m);
-            l.tell(json!({ "news": "voice", "id": id, "n": n, "end": true }));
-            // the rest of the words may still come
-            ui(move |s| if s.voice.as_ref().is_some_and(|v| v.0 == id) { s.on(|a| a.set_loud(0.0)); s.later("voice", 9000, move |s| s.voice_over(id, "The phone app gave no words. Is it up to date?")); });
-        });
-    }
-    /// No more sound, but the words are still wanted.
-    fn enough(&mut self) { if let Some(v) = &self.voice { v.1.store(false, Ordering::Relaxed); } }
-    fn stop_listening(&mut self) {
-        self.enough();
-        if let Some(v) = self.voice.take() { if let Some(l) = link::current() { self.job(move || l.tell(json!({ "news": "voice", "id": v.0, "stop": true }))); } }
-        self.timers.remove("voice");
-        self.on(|a| a.set_listening(false));
-    }
-    fn voice_over(&mut self, id: i64, why: &str) { if self.voice.as_ref().is_some_and(|v| v.0 == id) { self.stop_listening(); self.toast(why); } }
-    /// Words from the phone, or why there are none.
-    fn heard(&mut self, v: &Value) {
-        let Some(id) = self.voice.as_ref().map(|v| v.0).filter(|id| v["id"].as_i64() == Some(*id)) else { return };
-        if let Some(e) = v["error"].as_str() {
-            return self.voice_over(id, match e { "permission" => "Allow the microphone in the phone app first", "offline" => "Your phone is offline", _ => "Your phone's speech service didn't answer" });
-        }
-        if v["enough"] == true { return self.enough(); }
-        let text = v["text"].as_str().unwrap_or("").trim().to_string();
-        if v["done"] != true { return self.on(|a| a.set_heard(text.as_str().into())).unwrap_or(()); }
-        self.enough();
-        self.voice = None;
-        self.timers.remove("voice");
-        self.on(|a| a.set_listening(false));
-        if text.is_empty() { return self.toast("I didn't catch that"); }
-        let mut q: Vec<char> = self.on(|a| a.get_query().to_string()).unwrap_or_default().chars().collect();
-        let mut at = self.cursor.min(q.len());
-        let gap = at > 0 && !q[at - 1].is_whitespace();
-        for c in gap.then_some(' ').into_iter().chain(text.chars()) { if q.len() >= 60 { break; } q.insert(at, c); at += 1; }
-        if self.keys.shift == Shift::Once { self.keys.shift = Shift::Off; self.show_keys(); }
-        self.typed_text(q.into_iter().collect(), at);
-    }
-
     /// Delete goes on for as long as it is held; a letter gives the small sign in its corner.
     fn hold_key(&mut self, i: usize, ms: u64) {
         self.later("key", ms, move |s| {
@@ -1272,15 +1244,13 @@ impl State {
         let Some(c) = self.caps.get(i).cloned() else { return };
         let was = self.keys.shift;
         let done = self.keys.press(&c, held);
-        if done == Do::Listen { return if self.voice.is_some() { self.enough() } else { self.listen() }; }
-        self.stop_listening();
         if !self.guesses.is_empty() { self.show_guesses(vec![]); }
         let word = self.last_word.take();
         if done == Do::Again || was != self.keys.shift || c.kind == "space" { self.show_keys(); }
         let mut q: Vec<char> = self.on(|a| a.get_query().to_string()).unwrap_or_default().chars().collect();
         let mut at = self.cursor.min(q.len());
         match done {
-            Do::Again | Do::Listen => return,
+            Do::Again => return,
             Do::Go => { self.put_away(); self.on(|a| a.set_result_sel(if a.get_result_count() > 0 && a.get_knob_mode() { 0 } else { -1 })); return; }
             // a word that was glided goes as a whole
             Do::Back => match word { Some((from, long)) if at == from + long => { q.drain(from..at); at = from; } _ => { if at == 0 { return; } at -= 1; q.remove(at); } },
@@ -1323,7 +1293,6 @@ impl State {
         self.timers.remove("key");
         finger::FREE.store(u32::MAX, Ordering::Relaxed);
         (self.gliding, self.last_word) = (false, None);
-        self.stop_listening();
         self.way.clear();
         if !self.guesses.is_empty() { self.show_guesses(vec![]); }
         self.on(|a| { a.set_keyboard(false); a.set_key_down(-1); a.set_glide(ModelRc::default()); });
@@ -1452,7 +1421,6 @@ impl State {
             let _ = std::fs::remove_file("/run/thingrevived/tour");
             crate::tour::start(self.window.clone(), which.trim() == "all", self.settings.size);
         }
-        if std::fs::remove_file("/run/thingrevived/mic").is_ok() { std::thread::spawn(crate::mic::check); }
         if self.confirm.as_ref().is_some_and(|c| c.1.elapsed() > Duration::from_secs(5)) { self.confirm = None; if page == Page::Settings { self.show_settings(); } }
     }
     fn light(&mut self) {
@@ -1488,7 +1456,6 @@ impl State {
     fn on_app(&mut self, v: Value, blob: Vec<u8>) {
         let text = |k: &str| v[k].as_str().unwrap_or("").to_string();
         match v["news"].as_str().unwrap_or("") {
-            "heard" => self.heard(&v),
             what @ ("hello" | "status") => {
                 if what == "hello" {
                     self.side.app = true;
@@ -1522,8 +1489,12 @@ impl State {
                 (self.side.shuffle, self.side.liked, self.side.queue) = (v["shuffle"].as_bool(), v["liked"].as_bool(), v["queue"] == true);
                 self.side.repeat = v["repeat"].as_str().map(|r| match r { "track" => 2, "context" => 3, _ => 1 });
                 let s = avrcp::Song { title, artist: text("artist"), album: text("album"), duration_ms: len, art_handle: String::new() };
-                if s.title != self.side.song.title || s.artist != self.side.song.artist || s.duration_ms != self.side.song.duration_ms { self.on_player(avrcp::Event::Song(s)); }
+                let other = s.title != self.side.song.title || s.artist != self.side.song.artist || s.duration_ms != self.side.song.duration_ms;
+                if other { self.on_player(avrcp::Event::Song(s)); }
                 self.on_player(avrcp::Event::Position(ms, len, v["on"] == true));
+                // the player has got its cover, or a better one
+                let cover = v["cover"].as_i64().unwrap_or(0);
+                if std::mem::replace(&mut self.side.cover, cover) != cover && !other { self.cover_again(); }
             }
             "update.start" => { self.offered(&v["car"]); self.start_update(); }
             "note" => if self.settings.pop_ups && self.page() != Page::Setup {
@@ -1630,7 +1601,7 @@ impl State {
             row("button1", "Button 1", hold, button(1), "step", false), row("button2", "Button 2", hold, button(2), "step", false),
             row("button3", "Button 3", hold, button(3), "step", false), row("button4", "Button 4", hold, button(4), "step", false),
             row("reset", "Erase and start over", "Phone, Spotify link and settings", sure("reset", "Erase".into()), "action", false),
-            row("about", NAME, "Free software, GPL 3. Not made by Spotify.", format!("Version {}", env!("CARGO_PKG_VERSION")), "info", false),
+            row("about", NAME, "GPL 3. Not made by Spotify.", format!("Version {}", env!("CARGO_PKG_VERSION")), "info", false),
         ]);
         if self.repairs { v.extend([
             row("ssh", "Login over USB", st.ssh_note(), String::new(), "switch", st.ssh),
@@ -1668,15 +1639,14 @@ impl State {
         let (b, auto, sleep) = (self.settings.brightness, self.settings.auto_brightness, self.sleep.map_or("Off".to_string(), |s| format!("{} min", s.0.saturating_duration_since(Instant::now()).as_secs() / 60 + 1)));
         self.on(|a| { a.set_bright(b); a.set_auto_bright(auto); a.set_sleep_label(sleep.into()); });
     }
-    /// 1 automatic brightness, 2 sleep timer, 3 play, 4 clock screen, 5 settings
+    /// 1 automatic brightness, 2 sleep timer, 3 clock screen, 4 settings
     fn quick_do(&mut self, i: i32) {
         match i {
             1 => { self.settings.auto_brightness = !self.settings.auto_brightness; self.settings.save(); }
             2 => if self.sleep.is_some_and(|s| s.1 >= 60) { self.sleep = None; } else { self.set_sleep(1); },
-            3 => self.play_pause(),
-            4 if self.call.as_ref().is_some_and(|c| c.running) => { self.show_quick(false); self.do_call(0); }
-            4 => { self.show_quick(false); self.on(|a| a.set_sheet(Sheet::Saver)); }
-            5 => { self.show_quick(false); self.go(Page::Settings); }
+            3 if self.call.as_ref().is_some_and(|c| c.running) => { self.show_quick(false); self.do_call(0); }
+            3 => { self.show_quick(false); self.on(|a| a.set_sheet(Sheet::Saver)); }
+            4 => { self.show_quick(false); self.go(Page::Settings); }
             _ => {}
         }
         self.show_quick_values();
@@ -1727,7 +1697,7 @@ impl State {
             "unlink" => if self.sure("unlink") { self.spotify.unlink(); self.cache = Cache::default(); save("library.json", &self.cache); self.sync_link(); self.toast("Spotify is unlinked"); },
             "phone" => if self.sure("phone") { if let Some(b) = &self.bt { b.forget_all(); } self.side = BtSide::default(); self.settings.setup_done = self.linked(); self.settings.save(); return self.setup_next(); },
             "lyrics" => { s.lyrics_ms = (s.lyrics_ms + by * 100).clamp(-10_000, 10_000); }
-            "size" => { let n = (s.size as i32 + by).clamp(0, SCALES.len() as i32 - 1) as usize; if n != s.size { s.size = n; self.set_size(); } }
+            "size" => { let n = (s.size as i32 + by).clamp(0, SCALES.len() as i32 - 1) as usize; if n != s.size { s.size = n; s.size_picked = true; self.set_size(); } }
             "update" => return self.start_update(),
             "town" => return self.begin_entry(),
             "unit" => { s.fahrenheit = !s.fahrenheit; self.refresh_weather(); }
@@ -1757,6 +1727,27 @@ impl State {
     }
 
     /// Tells the screen how large a unit is, and has every cover made to fit.
+    #[cfg(feature = "shots")]
+    pub fn refill(&mut self) { self.show_home(); }
+    /// For the tour: rows that are long enough to go through, whatever is there. They only stand on the screen.
+    pub fn tour_shelves(&mut self, on: bool) {
+        if !on { return self.show_home(); }
+        self.on(|a| {
+            let old: Vec<Shelf> = a.get_shelves().iter().collect();
+            let cards: Vec<crate::Card> = old.iter().flat_map(|s| s.cards.iter().collect::<Vec<_>>()).collect();
+            if cards.is_empty() { return; }
+            let v: Vec<Shelf> = (0..5).map(|i| Shelf { title: old.get(i).map_or("Played lately".into(), |s| s.title.clone()), cards: ModelRc::new(VecModel::from(cards.iter().cycle().skip(i * 3).take(20).cloned().collect::<Vec<_>>())) }).collect();
+            a.set_shelves(ModelRc::new(VecModel::from(v)));
+        });
+        self.shelves = (0..5).map(|_| (vec![], 0)).collect();
+    }
+    pub fn tour_queue(&mut self) {
+        self.on(|a| {
+            let one = crate::Track { uri: "".into(), title: a.get_title(), artist: a.get_artist(), time: "3:20".into(), art: a.get_cover_small(), has_art: a.get_has_cover(), current: false };
+            a.set_queue(ModelRc::new(VecModel::from((1..=40).map(|i| crate::Track { title: format!("{} {i}", one.title).into(), ..one.clone() }).collect::<Vec<_>>())));
+            a.set_queue_count(40);
+        });
+    }
     /// For the tour, which looks at every size. It isn't kept.
     pub fn try_size(&mut self, n: usize) { self.settings.size = n; self.set_size(); }
     fn set_size(&mut self) {
@@ -1867,7 +1858,7 @@ pub fn start(w: &MainWindow, bluetooth: bool) {
         side: BtSide::default(), sp: Playback::default(), sp_clock: Clock::default(), hold: None, shown_song: String::new(), shown_art: String::new(), online: false,
         cache: load("library.json"), heard: load("heard.json"), tabs: Default::default(), grid: Grid::new(&art, vec![]), liked: Songs::new(&art, true, vec![], ""), liked_next: None, liked_loaded: false,
         songs: Songs::new(&art, false, vec![], ""), queue: Songs::new(&art, true, vec![], ""), open: None, trail: vec![], generation: 0, results: vec![], places: vec![], entry: false, devices: vec![], waiting: None,
-        lyrics: None, lyrics_key: String::new(), lyrics_busy: false, lyrics_none: false, lyrics_tries: 0, lyrics_turn: Default::default(), lyrics_work: workers(2, "lyrics"), call: None, note: None, keys: Keys::default(), caps: vec![], typed: false, cursor: 0, way: vec![], gliding: false, words: None, guesses: vec![], last_word: None, voice: None, touched_shelf: None, widths: vec![], in_view: HashMap::new(), found: load("found.json"), repairs: false, show_perf: false, update: Default::default(), confirm: None, held: None, top_down: None, touched: Instant::now(), sleep: None, log_perf: std::env::var_os("THINGREVIVED_LOG_FRAMES").is_some(), shelves: vec![], top_shelf: 0, screen: device::Screen::default(), weather: Weather::default(), pressed: false, again: HashMap::new(), timers: HashMap::new(), art,
+        lyrics: None, lyrics_key: String::new(), lyrics_busy: false, lyrics_none: false, lyrics_tries: 0, lyrics_turn: Default::default(), lyrics_work: workers(2, "lyrics"), call: None, note: None, keys: Keys::default(), caps: vec![], typed: false, cursor: 0, way: vec![], gliding: false, words: None, guesses: vec![], last_word: None, touched_shelf: None, widths: vec![], in_view: HashMap::new(), found: load("found.json"), repairs: false, show_perf: false, update: Default::default(), confirm: None, held: None, top_down: None, touched: Instant::now(), sleep: None, log_perf: std::env::var_os("THINGREVIVED_LOG_FRAMES").is_some(), shelves: vec![], top_shelf: 0, screen: device::Screen::default(), weather: Weather::default(), pressed: false, again: HashMap::new(), timers: HashMap::new(), art,
     };
     let (a, b) = (w.as_weak(), w.as_weak());
     finger::home(

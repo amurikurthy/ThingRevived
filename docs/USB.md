@@ -65,9 +65,6 @@ new picture and got none (`late`), the longest wait for one, and what the proces
 graphics chip took, in milliseconds that only 1 drawing in 20 went over. The aim is 60 shown, about 120
 drawn, and none late. The last line adds the late ones up.
 
-To see that the microphones work, `touch /run/thingrevived/mic` listens for three seconds and writes down how loud
-it was, ten times a second, as `mic:` lines. It keeps no sound.
-
 To watch it while a person uses it, it can write such numbers down once a second, until the next restart:
 
 ```

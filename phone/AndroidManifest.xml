@@ -1,12 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="thing.revived" android:versionCode="5" android:versionName="0.3.1">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="thing.revived" android:versionCode="6" android:versionName="0.3.2">
   <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="36"/>
 
   <!-- asked on first use -->
   <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>        <!-- talk to the Car Thing -->
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>       <!-- the "connected" notification -->
   <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS"/>       <!-- answer and hang up from the Car Thing -->
-  <uses-permission android:name="android.permission.RECORD_AUDIO"/>              <!-- Android's speech service asks for it, though the sound comes from the Car Thing -->
   <!-- given at install -->
   <uses-permission android:name="android.permission.INTERNET"/>                 <!-- Spotify, covers, lyrics, weather -->
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>     <!-- tell the Car Thing when the phone is offline -->
@@ -21,13 +20,10 @@
 
   <uses-feature android:name="android.hardware.bluetooth" android:required="true"/>
   <uses-feature android:name="android.software.companion_device_setup" android:required="false"/>
-  <uses-feature android:name="android.hardware.microphone" android:required="false"/>
   <uses-feature android:name="android.hardware.telephony" android:required="false"/>
 
   <queries>
     <package android:name="com.spotify.music"/>
-    <!-- typing by voice -->
-    <intent><action android:name="android.speech.RecognitionService"/></intent>
     <!-- the list of apps to choose pop-ups from -->
     <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent>
   </queries>
@@ -39,7 +35,6 @@
       <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="thingrevived" android:host="linked"/></intent-filter>
     </activity>
     <activity android:name=".AppsActivity" android:exported="false"/>
-    <activity android:name=".Listen" android:exported="false" android:theme="@style/Glass" android:excludeFromRecents="true" android:taskAffinity="" android:launchMode="singleInstance"/>
     <receiver android:name=".Update$Done" android:exported="false"/>
 
     <service android:name=".LinkService" android:exported="false" android:foregroundServiceType="connectedDevice"/>

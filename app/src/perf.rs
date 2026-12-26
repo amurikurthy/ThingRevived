@@ -37,14 +37,14 @@ pub fn shown(at: u64, period: u64, press: Option<u64>, missed: u32) {
 
 /// Times are milliseconds: the middle one for the knob, and for the rest the one that only 1 in 20 beat.
 #[derive(Default, Debug, Clone, PartialEq)]
-pub struct Report { pub gpu: String, pub software: bool, pub drawn: f32, pub shown: f32, pub late: u32, pub worst: f32, pub cpu: f32, pub usual: f32, pub gpu_usual: f32, pub gpu_ms: f32, pub uploads: f32, pub answer: f32, pub moving: bool }
+pub struct Report { pub gpu: String, pub software: bool, pub drawn: f32, pub shown: f32, pub late: u32, pub worst: f32, pub cpu: f32, pub usual: f32, pub gpu_usual: f32, pub gpu_ms: f32, pub uploads: f32, pub answer: f32, pub answer_most: f32, pub answers: usize, pub moving: bool }
 impl Report {
     pub fn rate(&self) -> String { format!("{:.0} drawn, {:.0} shown a second, {} late, worst {:.0} ms", self.drawn, self.shown, self.late, self.worst) }
-    pub fn cost(&self) -> String { 
+    pub fn cost(&self) -> String {
         // what is usual, and what only 1 drawing in 20 went over
-        let answer = if self.answer > 0.0 { format!(", a press shows after {:.0} ms", self.answer) } else { String::new() };
+        let answer = if self.answer > 0.0 { format!(", a press shows after {:.0} to {:.0} ms ({})", self.answer, self.answer_most, self.answers) } else { String::new() };
         format!("CPU {:.1} to {:.1} ms, {:.1} of it covers   GPU {:.1} to {:.1} ms{answer}", self.usual, self.cpu, self.uploads, self.gpu_usual, self.gpu_ms)
-     }
+    }
 }
 
 fn at(v: &mut [u64], part: f32) -> f32 { if v.is_empty() { return 0.0; } v.sort_unstable(); v[((v.len() - 1) as f32 * part) as usize] as f32 / 1e6 }
@@ -55,14 +55,15 @@ fn summarize(p: &mut Perf) -> Report {
     Report {
         gpu: p.gpu.clone(), software: p.gpu.is_empty() || g.contains("llvmpipe") || g.contains("softpipe") || g.contains("swrast"),
         drawn: per(p.drawn as usize), shown: per(p.gaps.len()), late: p.late, worst: at(&mut p.gaps, 1.0),
-        usual: at(&mut p.cpu, 0.5), gpu_usual: at(&mut p.gpu_ns, 0.5), cpu: at(&mut p.cpu, 0.95), gpu_ms: at(&mut p.gpu_ns, 0.95), uploads: at(&mut p.uploads, 0.95), answer: at(&mut p.answers, 0.5), moving: !p.gaps.is_empty(),
+        usual: at(&mut p.cpu, 0.5), gpu_usual: at(&mut p.gpu_ns, 0.5), cpu: at(&mut p.cpu, 0.95), gpu_ms: at(&mut p.gpu_ns, 0.95), uploads: at(&mut p.uploads, 0.95), answer: at(&mut p.answers, 0.5), answer_most: at(&mut p.answers, 1.0), answers: p.answers.len(), moving: !p.gaps.is_empty(),
     }
 }
 /// Numbers since the last call.
 pub fn take() -> Report {
     with(|p| {
         let r = summarize(p);
-        *p = Perf { gpu: std::mem::take(&mut p.gpu), input: p.input, last: p.last, ..Default::default() };
+        // a press that changed nothing on the screen isn't answered by what comes much later
+        *p = Perf { gpu: std::mem::take(&mut p.gpu), last: p.last, ..Default::default() };
         r
     })
 }

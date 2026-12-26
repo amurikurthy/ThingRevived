@@ -45,6 +45,8 @@ pub struct Settings {
     pub lyrics_ms: i32,
     /// how large everything is, in models::SCALES
     pub size: usize,
+    /// chosen in Settings, and not just what it started with
+    pub size_picked: bool,
     pub auto_brightness: bool,
     pub brightness: i32,
     pub fahrenheit: bool,
@@ -76,14 +78,16 @@ pub struct Preset { pub uri: String, pub name: String }
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            lyrics_ms: 0, size: 2, auto_brightness: true, brightness: 70, fahrenheit: true, clock_24h: false, place: None,
+            lyrics_ms: 0, size: 3, size_picked: false, auto_brightness: true, brightness: 70, fahrenheit: true, clock_24h: false, place: None,
             timezone: String::new(), saver_minutes: 5, presets: BTreeMap::new(), ssh: false, last_device: String::new(), setup_done: false, phone_linked: false, buttons: BTreeMap::new(), pop_ups: true, ssh_password: String::new(),
         }
     }
 }
 
 impl Settings {
-    pub fn load() -> Self { load("settings.json") }
+    pub fn load() -> Self { let mut s: Self = load("settings.json"); s.grow(); s }
+    /// Up to 0.3.1 everything started out as Large. Whoever never chose a size gets the one it starts with now.
+    fn grow(&mut self) { if !self.size_picked && self.size == 2 { self.size = 3; } }
     pub fn save(&self) { save("settings.json", self) }
     pub fn ssh_note(&self) -> &str { if !self.ssh { "Off until you turn it on, and again after a restart" } else if self.ssh_password.is_empty() { "Starting" } else { &self.ssh_password } }
 }
@@ -96,6 +100,11 @@ pub fn offset_label(ms: i32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn who_never_chose_a_size_gets_the_new_one() {
+        let of = |j: &str| { let mut s: Settings = serde_json::from_str(j).unwrap(); s.grow(); s.size };
+        assert_eq!((of("{}"), of(r#"{"size":2}"#), of(r#"{"size":1}"#), of(r#"{"size":2,"size_picked":true}"#)), (3, 3, 1, 2));
+    }
     #[test]
     fn offsets() {
         assert_eq!(offset_label(400), "0.4 s earlier");

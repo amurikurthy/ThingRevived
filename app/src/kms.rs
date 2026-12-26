@@ -421,8 +421,9 @@ impl Kms {
         let slot = Arc::new((Mutex::new(Slot::default()), Condvar::new()));
         { let (c, p, s) = (out.card.clone(), out.crtc, slot.clone()); std::thread::Builder::new().name("panel".into()).spawn(move || poster(c, p, s))?; }
         let mut pace = Pace::new(out.period());
-        let (mut held, mut shown, mut count): (Vec<Drawn>, Option<u64>, u64) = (Vec::new(), None, 0);
+        let (mut held, mut shown, mut count, mut again): (Vec<Drawn>, Option<u64>, u64, bool) = (Vec::new(), None, 0, false);
 
+        let trace = std::path::Path::new("/run/thingrevived/trace").exists();
         while !self.mail.quit.load(Ordering::Acquire) {
             touch.read(&a.window)?;
             i_slint_core::platform::update_timers_and_animations();
@@ -433,7 +434,8 @@ impl Kms {
                 if let Some(t) = d.fence.as_ref().and_then(signalled) { let g = t.saturating_sub(d.began); pace.gpu.add(g); perf::gpu(g); d.fence = None; }
             }
             let t = now();
-            let moving = a.redraw.get() || a.window.has_active_animations();
+            // while something moves there is a second drawing even if nothing has changed since the first
+            let moving = a.redraw.get() || a.window.has_active_animations() || (pace.drawn == 1 && again);
             let (posted, queued) = { let s = slot.0.lock().unwrap(); (s.posted.is_some(), s.newest.is_some()) };
             // the first drawing starts as soon as the last picture is up, the second about halfway to the next refresh
             let at = if !moving || !a.screen.buffers.has_free_buffers() { None }
@@ -443,10 +445,12 @@ impl Kms {
             if at.is_some_and(|at| at <= t) {
                 let running = pace.running(t);
                 let first = pace.drawn == 0;
+                again = first && pace.moving();
                 a.redraw.set(false);
                 self.aim(if running { pace.refresh + pace.period } else { t + pace.period });
                 i_slint_core::platform::update_timers_and_animations();
                 let press = perf::take_input();
+                if trace { eprintln!("trace {:.1} draw {count} press {:?} first {first} running {running}", t as f64 / 1e6, press.map(|p| p as f64 / 1e6)); }
                 uploads::take();
                 // cards and rows that are new wait for the next drawing once this one has taken so long
                 i_slint_renderer_femtovg::set_layer_deadline(Some(std::time::Instant::now() + std::time::Duration::from_micros(3500)));
@@ -497,6 +501,7 @@ impl Kms {
                     // presses answered by drawings that were passed over count for this one
                     let press = held.iter_mut().filter(|d| Some(d.id) <= id).filter_map(|d| d.press.take()).min();
                     let missed = pace.refreshed(at, moving);
+                    if trace { eprintln!("trace {:.1} shown {id:?} moving {moving} press {:?}", at as f64 / 1e6, press.map(|p| p as f64 / 1e6)); }
                     perf::shown(at, pace.period, press, missed);
                     shown = id.or(shown);
                     tidy(&mut held, &slot, shown);

@@ -219,6 +219,8 @@ impl Bt {
     fn session(&self, name: &str, tx: &Sender<BtEvent>) -> zbus::Result<()> {
         let c = Connection::system()?;
         let adapter = Proxy::new(&c, BLUEZ, ADAPTER, "org.bluez.Adapter1")?;
+        // the radio is there a few seconds after the service
+        for _ in 0..100 { if adapter.get_property::<bool>("Powered").is_ok() { break; } std::thread::sleep(Duration::from_millis(200)); }
         adapter.set_property("Powered", true)?;
         adapter.set_property("Alias", name)?;
         adapter.set_property("DiscoverableTimeout", 0u32)?;

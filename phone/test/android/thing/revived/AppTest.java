@@ -108,54 +108,6 @@ public class AppTest {
     Intent opened() { return Shadows.shadowOf(hub()).getNextStartedActivity(); }
     static final class ShadowLooperOf { static void idle(long ms) { Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(ms)); } }
 
-    static void voice(Hub h, long id, int n, byte[] pcm) throws Exception { Ears.news(h, new org.json.JSONObject().put("news", "voice").put("id", id).put("n", n).put(pcm == null ? "end" : "pcm", pcm == null ? true : android.util.Base64.encodeToString(pcm, android.util.Base64.NO_WRAP))); }
-    static byte[] sound(int n) { byte[] b = new byte[3200]; java.util.Arrays.fill(b, (byte) n); return b; }
-    static Bundle words(String s) { Bundle b = new Bundle(); b.putStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION, new java.util.ArrayList<>(java.util.List.of(s))); return b; }
-    static org.robolectric.shadows.ShadowSpeechRecognizer service() { return Shadows.shadowOf(org.robolectric.shadows.ShadowSpeechRecognizer.getLatestSpeechRecognizer()); }
-    static byte[] told(android.content.Intent i, int n) throws Exception { try (InputStream in = new FileInputStream(((ParcelFileDescriptor) i.getParcelableExtra(android.speech.RecognizerIntent.EXTRA_AUDIO_SOURCE)).getFileDescriptor())) { return in.readNBytes(n); } }
-
-    @Test public void voiceNeedsItsPermission() throws Exception {
-        connect();
-        String t = after(() -> { try { voice(hub(), 1, 0, sound(1)); } catch (Exception e) { throw new AssertionError(e); } });
-        assertTrue(t, t.contains("\"error\":\"permission\""));
-        assertEquals(1, Shadows.shadowOf(hub().getSystemService(NotificationManager.class)).size());
-        shoot(Robolectric.buildActivity(MainActivity.class).setup().get(), "microphone");
-    }
-    @Test public void voiceBecomesWords() throws Exception {
-        connect(); grant(Manifest.permission.RECORD_AUDIO);
-        org.robolectric.shadows.ShadowSpeechRecognizer.setIsOnDeviceRecognitionAvailable(true);
-        // the second piece overtakes the first
-        after(() -> { try { voice(hub(), 7, 1, sound(2)); voice(hub(), 7, 0, sound(1)); voice(hub(), 7, 2, sound(3)); } catch (Exception e) { throw new AssertionError(e); } });
-        byte[] b = told(service().getLastRecognizerIntent(), 9600);
-        assertEquals("1 2 3", b[0] + " " + b[3200] + " " + b[6400]);
-        String t = after(() -> service().triggerOnPartialResults(words("paper")));
-        assertTrue(t, t.contains("\"text\":\"paper\"") && t.contains("\"done\":false"));
-        t = after(() -> service().triggerOnResults(words("paper lanterns")));
-        assertTrue(t, t.contains("\"text\":\"paper lanterns\"") && t.contains("\"done\":true"));
-    }
-    @Test public void voiceTriesEveryWay() throws Exception {
-        connect(); grant(Manifest.permission.RECORD_AUDIO);
-        org.robolectric.shadows.ShadowSpeechRecognizer.setIsOnDeviceRecognitionAvailable(true);
-        android.content.pm.ResolveInfo i = new android.content.pm.ResolveInfo(); i.serviceInfo = new android.content.pm.ServiceInfo(); i.serviceInfo.packageName = "some.speech"; i.serviceInfo.name = "some.speech.Service";
-        Shadows.shadowOf(hub().getPackageManager()).addResolveInfoForIntent(new Intent("android.speech.RecognitionService"), i);
-        after(() -> { try { voice(hub(), 9, 0, sound(5)); } catch (Exception e) { throw new AssertionError(e); } });
-        android.speech.SpeechRecognizer first = org.robolectric.shadows.ShadowSpeechRecognizer.getLatestSpeechRecognizer();
-        after(() -> service().triggerOnError(android.speech.SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE));
-        android.speech.SpeechRecognizer second = org.robolectric.shadows.ShadowSpeechRecognizer.getLatestSpeechRecognizer();
-        assertNotSame(first, second);
-        // out of sight it may not listen, so the window opens, and hears it all from the start
-        after(() -> service().triggerOnError(android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS));
-        assertEquals(Listen.class.getName(), opened().getComponent().getClassName());
-        Activity w = Robolectric.buildActivity(Listen.class).setup().get();
-        shoot(w, "listening");
-        assertNotSame(second, org.robolectric.shadows.ShadowSpeechRecognizer.getLatestSpeechRecognizer());
-        assertEquals(5, told(service().getLastRecognizerIntent(), 3200)[0]);
-        assertFalse(w.isFinishing());
-        String t = after(() -> service().triggerOnResults(words("rain")));
-        assertTrue(t, t.contains("rain"));
-        assertTrue(w.isFinishing());
-    }
-
     @Test public void releases() throws Exception {
         com.sun.net.httpserver.HttpServer s = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
         String[] answer = { "{\"tag_name\":\"v0.10.0\",\"assets\":[{\"name\":\"notes.txt\",\"size\":1,\"browser_download_url\":\"x\"},{\"name\":\"ThingRevived-0.10.0.apk\",\"size\":7,\"browser_download_url\":\"http://x/a.apk\"}]}" };
@@ -318,5 +270,25 @@ public class AppTest {
         c.startCommand(0, 2);
         assertEquals("Connected to your Car Thing", Shadows.shadowOf((android.app.Service) c.get()).getLastForegroundNotification().extras.getString("android.title"));
         c.destroy();
+    }
+
+    /** The disc that a player shows while it has no cover is told from covers, also from ones without color. */
+    @Test public void aStandInIsNoCover() {
+        int[] disc = new int[576], photo = new int[576], blue = new int[576];
+        for (int i = 0; i < 576; i++) {
+            int x = i % 24 - 12, y = i / 24 - 12;
+            disc[i] = x * x + y * y < 60 ? 0xffffffff : 0xff181818;
+            int g = 20 + i * 200 / 576; photo[i] = 0xff000000 | g << 16 | g << 8 | g;
+            blue[i] = x * x + y * y < 60 ? 0xffffffff : 0xff1030c0;
+        }
+        assertTrue(thing.revived.core.Plain.is(disc));
+        assertFalse(thing.revived.core.Plain.is(photo));
+        assertFalse(thing.revived.core.Plain.is(blue));
+    }
+
+    /** Nothing in the app hears anything. */
+    @Test public void noMicrophone() throws Exception {
+        String[] asks = hub().getPackageManager().getPackageInfo("thing.revived", android.content.pm.PackageManager.GET_PERMISSIONS).requestedPermissions;
+        assertFalse(java.util.Arrays.asList(asks).contains("android.permission.RECORD_AUDIO"));
     }
 }

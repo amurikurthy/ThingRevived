@@ -148,8 +148,19 @@ thread_local! {
     static VOID: Cell<bool> = const { Cell::new(false) };
     /// The last swipe, and whether it was a shelf's.
     static SWIPED: Cell<(u64, bool)> = const { Cell::new((0, false)) };
+    /// Where it began.
+    static FROM: Cell<(f32, f32)> = const { Cell::new((0.0, 0.0)) };
 }
 pub fn home(over: impl Fn(At) -> bool + 'static, across: impl Fn(bool) + 'static) { HOME.with(|h| *h.borrow_mut() = Some((Box::new(over), Box::new(across)))); }
+/// The knob takes over from a list that still glides: it stops where it is, by a touch that does nothing.
+pub fn halt(w: &Window) {
+    let ((then, _), t) = (SWIPED.get(), tick());
+    if then == 0 || t.saturating_sub(then) > 3_000 * MS || !w.has_active_animations() { return; }
+    let (mut g, at) = (Glass::default(), At::new(FROM.get().0, FROM.get().1));
+    g.event(w, 9, Phase::Started, at, t);
+    g.event(w, 9, Phase::Cancelled, at, t);
+    SWIPED.set((0, false));
+}
 /// Whether what looks like a press right now is the end of a touch that was taken back.
 pub fn void() -> bool { VOID.get() }
 impl Glass {
@@ -164,7 +175,7 @@ impl Glass {
                 self.fingers.insert(id, Finger::down(at, t, Under { shelves, gliding, across }));
             }
             Phase::Moved => if let Some(f) = self.fingers.get_mut(&id) { f.moved(at, t); },
-            Phase::Ended => if let Some(f) = self.fingers.get_mut(&id) { f.up(t); if let Some(a) = f.scrolled() { SWIPED.set((t, a)); } else { SWIPED.set((0, false)); } },
+            Phase::Ended => if let Some(f) = self.fingers.get_mut(&id) { f.up(t); if let Some(a) = f.scrolled() { SWIPED.set((t, a)); FROM.set((f.from.x, f.from.y)); } else { SWIPED.set((0, false)); } },
             Phase::Cancelled => if let Some(f) = self.fingers.get_mut(&id) { f.cancel(t); },
         }
         self.pass_on(w, id);
