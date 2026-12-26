@@ -88,6 +88,7 @@ public final class MainActivity extends Activity {
         permissions(look.card(page, "Permissions"));
         popUps(look.card(page, "On the Car Thing"));
         String car = hub.keep("car_version");
+        look.button(page, "Get the newest app", false, () -> open("https://github.com/amurikurthy/ThingRevived/releases/latest"));
         look.text(page, "App " + hub.version() + (car == null ? "" : ", Car Thing " + car) + ". What your notifications say goes to the Car Thing and nowhere else, and is never saved.", 13, Look.DIM);
     }
 

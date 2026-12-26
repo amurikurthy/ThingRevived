@@ -13,6 +13,7 @@ use crate::spotify::auth::{Link, LinkEvent, Server};
 use crate::spotify::{Device as Player, Error, Item, Paged, Playback, Res, Song, Spotify};
 use crate::radar::{self, Step};
 use crate::weather::{self, Weather};
+use crate::update::{self, Stage};
 use crate::{link, perf, App, Theme, Day, Device, Hour, MainWindow, Page, Setting, SetupStep, Sheet, Shelf};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -148,6 +149,7 @@ pub struct State {
     note: Option<String>,
     tethered: bool,
     confirm: Option<(String, Instant)>,
+    update: Stage,
     held: Option<(u8, Instant)>,
     top_down: Option<Instant>,
     touched: Instant,
@@ -1455,6 +1457,15 @@ impl State {
         let days = if self.spotify.by_phone() { self.side.days } else { self.spotify.link().days_left() };
         let hold = "Hold it to keep what's playing";
         let button = |n: u8| match st.buttons.get(&n).and_then(|b| BUTTONS.iter().find(|x| x.0 == b)) { Some(b) => b.1.to_string(), None => st.presets.get(&n).map_or("Not set".into(), |p| p.name.clone()) };
+        let (note, does) = match &self.update {
+            Stage::Idle => ("From this project's releases, by way of your phone".to_string(), "Look for one".to_string()),
+            Stage::Looking => (String::new(), "Looking".into()),
+            Stage::Newest => ("This is the newest version".into(), "Look again".into()),
+            Stage::Ready(o) => (format!("Version {}. The screen goes dark briefly.", o.version), "Install".into()),
+            Stage::Getting(p) => ("The music goes on meanwhile".into(), format!("{p}%")),
+            Stage::Done => (String::new(), "Starting it".into()),
+            Stage::Failed(why) => (why.clone(), "Try again".into()),
+        };
         let v = vec![
             if self.linked() { row("unlink", "Spotify", &format!("Approve again in {days} days"), sure("unlink", "Unlink".into()), "action", false) } else { row("link", "Spotify", "Playlists, albums, search and likes", if self.side.app { "Link on your phone" } else { "Link" }.into(), "action", false) },
             row("app", "Phone app", if self.side.app { "Brings Spotify, covers and lyrics" } else { "Open ThingRevived on your phone" }, if self.side.app { "Connected" } else { "Not connected" }.into(), "info", false),
@@ -1479,6 +1490,7 @@ impl State {
             row("perf", "Frame rate readout", "Shows what the graphics chip is doing", String::new(), "switch", st.show_perf),
             row("test", "Frame rate test", "At 60, then at 120, in 16 seconds", "Run".into(), "action", false),
             row("ssh", "SSH over USB", st.ssh_note(), String::new(), "switch", st.ssh),
+            row("update", "Update", &note, does, "action", false),
             row("flash", "Flashing mode", "Restarts ready for Terbium on a computer", sure("flash", "Restart to flash".into()), "action", false),
             row("restart", "Restart", "", sure("restart", "Restart".into()), "action", false),
             row("reset", "Erase and start over", "Phone, Spotify link and settings", sure("reset", "Erase".into()), "action", false),
@@ -1601,6 +1613,7 @@ impl State {
                 s.ssh_password.clear();
                 std::thread::spawn(move || if let Some(p) = device::helper("ssh", &[if on { "on" } else { "off" }]) { ui(move |s| { s.settings.ssh_password = p; s.show_settings(); }) });
             }
+            "update" => self.do_update(),
             "flash" => if self.sure("flash") { device::helper("flash-mode", &[]); },
             "restart" => if self.sure("restart") { device::restart(); },
             "reset" => if self.sure("reset") { self.toast("Erasing"); device::helper("factory-reset", &[]); },
@@ -1609,6 +1622,30 @@ impl State {
         self.settings.save();
         self.show_clock();
         self.show_settings();
+    }
+
+    fn set_update(&mut self, s: Stage) { self.update = s; if self.page() == Page::Settings { self.show_settings(); } }
+    /// Looks for a newer version, or gets the one that was found.
+    fn do_update(&mut self) {
+        match self.update.clone() {
+            Stage::Looking | Stage::Getting(_) | Stage::Done => {}
+            Stage::Ready(o) => {
+                self.update = Stage::Getting(0);
+                std::thread::spawn(move || {
+                    let r = update::get(&o, |p| ui(move |s| s.set_update(Stage::Getting(p))));
+                    if let Err(e) = &r { eprintln!("update: {e}"); }
+                    ui(move |s| match r {
+                        // the service manager starts it again, and with it the new version
+                        Ok(()) => { s.settings.save(); s.set_update(Stage::Done); s.later("update", 1200, |_| std::process::exit(0)); }
+                        Err(e) => s.set_update(Stage::Failed(e)),
+                    });
+                });
+            }
+            _ => {
+                self.update = Stage::Looking;
+                std::thread::spawn(|| { let r = update::look(); ui(move |s| s.set_update(match r { Ok(Some(o)) => Stage::Ready(o), Ok(None) => Stage::Newest, Err(e) => Stage::Failed(e) })); });
+            }
+        }
     }
 
     /// Runs the same moves a person makes, first at 60 and then at 120, and reports what was measured.
@@ -1723,7 +1760,7 @@ pub fn start(w: &MainWindow, bluetooth: bool) {
         side: BtSide::default(), sp: Playback::default(), sp_clock: Clock::default(), hold: None, shown_song: String::new(), shown_art: String::new(), online: false,
         cache: load("library.json"), heard: load("heard.json"), tabs: Default::default(), grid: Grid::new(&art, vec![]), liked: Songs::new(&art, true, vec![], ""), liked_next: None, liked_loaded: false,
         songs: Songs::new(&art, false, vec![], ""), queue: Songs::new(&art, true, vec![], ""), open: None, trail: vec![], generation: 0, results: vec![], places: vec![], entry: false, devices: vec![], waiting: None,
-        lyrics: None, lyrics_key: String::new(), lyrics_busy: false, lyrics_none: false, lyrics_tries: 0, lyrics_turn: Default::default(), lyrics_work: workers(2, "lyrics"), nudge: 0, server: None, call: None, note: None, tethered: false, confirm: None, held: None, top_down: None, touched: Instant::now(), sleep: None, log_perf: std::env::var_os("THINGREVIVED_LOG_FRAMES").is_some(), shelves: vec![], top_shelf: 0, screen: device::Screen::default(), weather: Weather::default(), radar: Radar::default(), radar_work: workers(2, "radar"), pressed: false, again: HashMap::new(), timers: HashMap::new(), art,
+        lyrics: None, lyrics_key: String::new(), lyrics_busy: false, lyrics_none: false, lyrics_tries: 0, lyrics_turn: Default::default(), lyrics_work: workers(2, "lyrics"), nudge: 0, server: None, call: None, note: None, tethered: false, confirm: None, update: Stage::Idle, held: None, top_down: None, touched: Instant::now(), sleep: None, log_perf: std::env::var_os("THINGREVIVED_LOG_FRAMES").is_some(), shelves: vec![], top_shelf: 0, screen: device::Screen::default(), weather: Weather::default(), radar: Radar::default(), radar_work: workers(2, "radar"), pressed: false, again: HashMap::new(), timers: HashMap::new(), art,
     };
     device::Screen::prepare();
     STATE.with(|s| *s.borrow_mut() = Some(state));

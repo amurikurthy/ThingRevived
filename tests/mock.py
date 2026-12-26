@@ -79,6 +79,8 @@ CODES, LOG = {}, []
 LINK, WIRE = dict(rate=0, loss=0.0), threading.Lock()
 # /words?wait=SECONDS&fail=1 makes the lyrics service slow, or broken
 WORDS = dict(wait=0.0, fail=0)
+# /release?version=9.9.9 puts out a new version; none is there at first
+RELEASE, UPDATE = dict(version=""), random.Random(5).randbytes(300_000)
 
 
 def device(k): return {"id": k, "name": DEV[k][0], "type": DEV[k][1], "is_active": k == S["device"], "volume_percent": S["volume"][k], "supports_volume": True}
@@ -116,6 +118,11 @@ class H(BaseHTTPRequestHandler):
         if p.startswith("/img/"): _, _, i, s = p.split("/"); s = int(s.split(".")[0]); return self.send(real_size(jpeg(int(i), s), s), kind="image/jpeg")
         if p == "/slow": LINK.update(rate=int(q["rate"]), loss=float(q["loss"])); random.seed(4); return self.send({})
         if p == "/words": WORDS.update(wait=float(q["wait"]), fail=int(q["fail"])); return self.send({})
+        if p == "/release": RELEASE.update(version=q["version"]); return self.send({})
+        if p.startswith("/update/"):
+            v = RELEASE["version"]; places = ("/update/latest/download/", f"/update/download/v{v}/"); f = p.rsplit("/", 1)[1]
+            if not v or not p.startswith(places): return self.send({"error": "no such path"}, 404)
+            return self.send({"app.txt": f"thingrevived-app 1\nversion {v}\nsize 1\nsha256 00\npacked {len(UPDATE)}\n".encode(), "app.sig": bytes(64), "app.gz": UPDATE}[f], kind="application/octet-stream")
         if p == "/log": return self.send(LOG)
         if p.startswith("/acc/"): return self.accounts(p[4:], q, raw)
         if p.startswith("/api/"):

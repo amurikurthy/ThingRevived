@@ -30,6 +30,7 @@ address, so the app can't be used as an internet connection.
 | `cover`, `cover.now`, `cover.search` | A picture from Spotify's picture addresses only, cut to the size it is drawn at; the picture the phone's player shows; or a search at MusicBrainz |
 | `lyrics.search`, `lyrics.get` | LRCLIB |
 | `weather`, `town`, `radar.list`, `radar.picture`, `map.tile` | Open-Meteo, RainViewer and OpenStreetMap, for a town that was typed in on the Car Thing. The phone's location is never used |
+| `update.look`, `update.part` | The newest version of the Car Thing's app, from this project's releases only |
 | `call` | Answer, decline or end a call that the Car Thing was told about |
 
 Without being asked, the app tells the time and time zone, its battery, whether it is online and linked,
@@ -43,6 +44,19 @@ link or unlink, and passes on presses for players other than Spotify.
 - While connected, the app runs as a foreground service of the kind for connected devices, with a quiet
   notification. It ends three minutes after the Car Thing has gone.
 - Each side notices within half a minute if the other is gone, and the app then tries again.
+
+## Updates
+
+**Settings, Update** on the Car Thing asks the phone for the newest release. The phone fetches it and hands
+it over in parts, and a stopped transfer goes on where it was. It is kept beside the settings, so the
+system partition is never written.
+
+- `usr/lib/thingrevived/update`, in the read-only system, checks the signature, size and hash, when it is
+  installed and at every start. The key for signing is not in this repository.
+- `usr/lib/thingrevived/start` gives an update three tries. Once it has run for 15 seconds the count starts
+  again. If it uses them up, the built-in app comes back.
+- An update must be newer than the built-in app, so flashing a newer system wins over an old update.
+- The kernel, drivers and system files still need a flash.
 
 ## What came from WispOS, and what did not
 
@@ -60,6 +74,6 @@ and a clock screen were here already.
 - **Drive Mode and visualizers.** They need the phone's location or its sound, and draw all the time.
 - **Voice control.** Spotify's rules for apps don't allow it.
 - **Lyrics word by word.** The free lyrics service rarely has them.
-- **Updates over the air, settings backup and add-ons.** Useful, and large enough for a version of
+- **Updates of the whole system, settings backup and add-ons.** Useful, and large enough for a version of
   their own.
 - **Its Spotify sign-in.** This project only signs in with a person's own app ID.

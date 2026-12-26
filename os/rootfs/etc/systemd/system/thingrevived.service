@@ -10,7 +10,7 @@ Conflicts=shutdown.target
 StartLimitIntervalSec=0
 
 [Service]
-ExecStart=/usr/bin/thingrevived
+ExecStart=/usr/lib/thingrevived/start
 RuntimeDirectory=thingrevived
 RuntimeDirectoryPreserve=yes
 StateDirectory=thingrevived

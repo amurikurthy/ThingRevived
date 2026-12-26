@@ -18,6 +18,7 @@ mod settings;
 #[cfg(feature = "shots")]
 mod shots;
 mod spotify;
+mod update;
 mod weather;
 
 slint::include_modules!();
@@ -38,6 +39,8 @@ fn main() {
         input::start(|i| app::ui(move |s| s.input(i)));
         // the service manager marks this boot good once the first picture is up
         slint::Timer::single_shot(std::time::Duration::from_millis(500), || { let _ = std::fs::write("/run/thingrevived/ready", "1"); });
+        // and `start` keeps an update that lasts this long
+        slint::Timer::single_shot(std::time::Duration::from_secs(15), update::settled);
         w.run().expect("display lost");
     }
 }

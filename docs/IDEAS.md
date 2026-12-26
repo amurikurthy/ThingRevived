@@ -5,7 +5,7 @@ calls, notifications, other players and accent colors.
 
 | | Feature | What it needs |
 |---|---|---|
-| 1 | Updates to the Car Thing from the phone app | A second system slot and signed releases. The boot loader already knows how to fall back |
+| 1 | Updates of the whole system, not only its app, from the phone | A second system slot. The boot loader already knows how to fall back |
 | 2 | A backup of the Car Thing's settings in the app | A few more messages on the link |
 | 3 | Short answers to messages, such as "On my way" | Android offers this to the app through the notification itself |
 | 4 | Next calendar event on the clock screen | Calendar access in the app, asked for only by those who want it |

@@ -1,0 +1,17 @@
+#!/bin/sh
+# Starts the app: an update if there is a good one, otherwise the one built into the system.
+# An update gets three tries. The app takes the count away once it has run for a while, so one that
+# stops, hangs or shows nothing is given up after three starts, and the built-in one comes back.
+T=${THINGREVIVED_TEST_ROOT:-}
+D=$T/var/lib/thingrevived/update
+if [ -f "$D/app" ]; then
+    n=$(cat "$D/tries" 2>/dev/null)
+    case $n in '') n=0 ;; *[!0-9]*) n=3 ;; esac
+    if [ "$n" -ge 3 ]; then why="it did not start three times"
+    # a try that can't be written down can't be counted, so it isn't made
+    elif ! why=$("$T/usr/lib/thingrevived/update" check "$D"); then :
+    elif echo $((n + 1)) > "$D/tries" && sync "$D/tries"; then export THINGREVIVED_UPDATE="$D"; exec "$D/app"
+    else why="no room to count tries"; fi
+    echo "update not used: $why" >&2
+fi
+exec "$T/usr/bin/thingrevived"

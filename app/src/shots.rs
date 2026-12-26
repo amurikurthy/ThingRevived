@@ -479,6 +479,28 @@ pub fn run() {
         r.shot("call-running");
         phone(json!({"news": "call.gone", "key": "c2"}));
         r.check("the end of it is seen", |a| a.get_call().is_empty() && !a.get_on_call());
+        // a newer version of this app, by way of the phone
+        let value = move |a: &App| a.get_settings().row_data(row(a, "update") as usize).unwrap().value.to_string();
+        let press_update = |r: &Rig| r.a().invoke_pick_setting(row(&r.a(), "update"), 0);
+        let release = |v: &str| { let _ = crate::net::get_bytes_within(&format!("{}/release?version={v}", std::env::var("THINGREVIVED_API").unwrap().trim_end_matches("/api")), 100, 20); };
+        r.a().invoke_go(Page::Settings);
+        press_update(&r);
+        r.check("with nothing released, this is the newest", |a| value(a) == "Look again");
+        release("0.0.1");
+        press_update(&r);
+        r.check("an older version is not offered", |a| value(a) == "Look again");
+        release("99.0.0");
+        press_update(&r);
+        r.check("a newer version is offered", |a| value(a) == "Install");
+        r.a().set_setting_sel(row(&r.a(), "update")); r.a().set_knob_mode(true);
+        r.shot("update");
+        press_update(&r);
+        r.check("it is fetched in parts", |a| value(a) == "43%" || value(a) == "87%");
+        // all of it has come, and a computer has no system that could take it
+        r.check("and without the system's check it is not used", |a| value(a) == "Try again");
+        let got = std::fs::metadata(std::path::Path::new(&std::env::var("THINGREVIVED_STATE").unwrap()).join("update.new/app.gz")).map_or(0, |m| m.len());
+        r.check("every part of it arrived", move |_| got == 300_000);
+        r.a().set_knob_mode(false);
         // without the phone, and back
         let before = r.a().get_title();
         phone(json!({"set": {"online": false}}));

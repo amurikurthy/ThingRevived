@@ -1,0 +1,48 @@
+#!/bin/sh
+# Updates of the app, kept beside the settings. The system partition is never written.
+#   update check DIR    whether DIR holds an app that may run in place of the built-in one
+#   update install      unpacks, checks and keeps what the app put in update.new
+# Prints "ok", or in a few words what is wrong. An update is three files:
+#   app.txt  thingrevived-app 1 / version V / size N / sha256 H / packed N, a line each
+#   app.sig  the signature under app.txt. The key for it is part of the system: update.pub
+#   app      the app itself (app.gz while it is on its way)
+set -u
+T=${THINGREVIVED_TEST_ROOT:-}
+S=$T/var/lib/thingrevived
+L=$T/usr/lib/thingrevived
+no() { echo "$1"; exit 1; }
+say() { sed -n "s/^$1 \([0-9a-z.]*\)\$/\1/p" "$2/app.txt" | head -n 1; }
+
+signed() {
+    [ -f "$1/app.txt" ] && [ -f "$1/app.sig" ] || no "nothing there"
+    openssl pkeyutl -verify -pubin -inkey "$L/update.pub" -rawin -in "$1/app.txt" -sigfile "$1/app.sig" > /dev/null 2>&1 || no "not signed by this project"
+    [ "$(head -n 1 "$1/app.txt")" = "thingrevived-app 1" ] || no "made for another version"
+    v=$(say version "$1"); own=$(cat "$L/version")
+    [ -n "$v" ] || no "no version"
+    # flashing a newer system leaves an older update behind, which must not come back
+    [ "$v" != "$own" ] && [ "$(printf '%s\n%s\n' "$own" "$v" | sort -V | tail -n 1)" = "$v" ] || no "not newer than the built-in one"
+}
+whole() {
+    [ -f "$1/app" ] && [ "$(stat -c %s "$1/app")" = "$(say size "$1")" ] || no "not complete"
+    [ "$(sha256sum < "$1/app" | cut -d ' ' -f 1)" = "$(say sha256 "$1")" ] || no "damaged"
+}
+
+case ${1:-} in
+check) signed "$2"; whole "$2"; echo ok ;;
+install)
+    N=$S/update.new
+    signed "$N"
+    size=$(say size "$N")
+    [ -n "$size" ] && [ "$size" -le 67108864 ] || no "too large"
+    # one byte more than it should be is enough to see that it is wrong
+    gzip -dc "$N/app.gz" 2>/dev/null | head -c $((size + 1)) > "$N/app"
+    whole "$N"
+    chmod 755 "$N/app"
+    rm -f "$N/app.gz" "$N/tries"
+    sync
+    rm -rf "$S/update"
+    mv "$N" "$S/update" || no "could not be kept"
+    sync
+    echo ok ;;
+*) no "usage: update check DIR | install" ;;
+esac

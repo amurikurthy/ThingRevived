@@ -1,0 +1,51 @@
+name: release
+# A tag such as v0.3.0 publishes the phone app and the signed update for the Car Thing. The flashable ZIP
+# is not here: it holds files that are not ours to publish (README, "Keeping IDs out").
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+  car:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - run: test "v$(sed -n 's/^version = "\(.*\)"/\1/p' app/Cargo.toml | head -n 1)" = "$GITHUB_REF_NAME"
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libinput-dev libudev-dev libgbm-dev libxkbcommon-dev libfontconfig1-dev libdrm-dev libegl-dev
+      - run: cd app && cargo test --locked && cargo build --locked --release --target aarch64-unknown-linux-gnu
+      - uses: actions/upload-artifact@v4
+        with: { name: car-thing-app, path: app/target/aarch64-unknown-linux-gnu/release/thingrevived }
+  publish:
+    needs: car
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq aapt zipalign apksigner
+      - uses: actions/download-artifact@v4
+        with: { name: car-thing-app, path: car }
+      - name: Build and sign
+        env:
+          UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
+          APK_KEY: ${{ secrets.APK_KEY }}
+          APK_CERT: ${{ secrets.APK_CERT }}
+        run: |
+          set -eu
+          for k in UPDATE_KEY APK_KEY APK_CERT; do [ -n "$(printenv $k)" ] || { echo "the secret $k is not set"; exit 1; }; done
+          umask 077; K=$RUNNER_TEMP/keys; mkdir -p "$K/apk" pub
+          printf '%s\n' "$UPDATE_KEY" > "$K/update.key"
+          printf '%s' "$APK_KEY" | base64 -d > "$K/apk/key.pk8"
+          printf '%s\n' "$APK_CERT" > "$K/apk/cert.pem"
+          V=${GITHUB_REF_NAME#v}
+          THINGREVIVED_UPDATE_KEY=$K/update.key tools/sign_update.sh car/thingrevived "$V" pub
+          # the key in the system has to be the other half of this one
+          openssl pkeyutl -verify -pubin -inkey os/rootfs/usr/lib/thingrevived/update.pub -rawin -in pub/app.txt -sigfile pub/app.sig
+          BUILD=$RUNNER_TEMP/build KEY=$K/apk phone/build.sh
+          cp "$RUNNER_TEMP/build/phone/ThingRevived-$V.apk" pub/
+          rm -r "$K"
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh release create "$GITHUB_REF_NAME" pub/* --verify-tag --title "ThingRevived ${GITHUB_REF_NAME#v}" --notes-file "docs/releases/${GITHUB_REF_NAME#v}.md"

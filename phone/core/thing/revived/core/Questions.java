@@ -19,8 +19,9 @@ public final class Questions {
     /** Covers of the phone's own player, by the name they were given. */
     private final Map<String, byte[]> own = new ConcurrentHashMap<>();
     private volatile String radarHost;
+    private final Updates updates;
 
-    public Questions(Phone phone) { this.phone = phone; this.spotify = new Spotify(phone); }
+    public Questions(Phone phone) { this.phone = phone; this.spotify = new Spotify(phone); this.updates = new Updates(phone); }
 
     public Link.Message ask(String what, JSONObject with) {
         try {
@@ -38,6 +39,8 @@ public final class Questions {
                     case "radar.list": return value(radar());
                     case "radar.picture": return picture(get(radarPicture(with), 20).body());
                     case "map.tile": return picture(get(phone.base("MAP", "https://tile.openstreetmap.org") + "/" + within(with.getInt("z"), 0, 9) + "/" + within(with.getInt("x"), 0, 511) + "/" + within(with.getInt("y"), 0, 511) + ".png", 20).body());
+                    case "update.look": return value(updates.look());
+                    case "update.part": return picture(updates.part(with.getString("version"), with.getInt("at")));
                     case "call": phone.call(with.getString("key"), with.getString("do")); return value(true);
                     default: throw new Trouble("unknown");
                 }

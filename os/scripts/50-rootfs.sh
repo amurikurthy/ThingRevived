@@ -17,6 +17,7 @@ for f in etc/machine-id etc/hostname etc/hosts etc/locale.conf etc/shadow; do [ 
 chown -R 0:0 "$W/etc" "$W/usr/lib/thingrevived"
 chown 0:42 "$W/etc/shadow"
 install -m 755 "$BUILD/thingrevived" "$W/usr/bin/thingrevived"
+sed -n 's/^version = "\(.*\)"/\1/p' "$TOP/app/Cargo.toml" | head -n 1 > "$W/usr/lib/thingrevived/version"
 install -m 644 "$TOP/LICENSE" "$TOP/NOTICE.md" "$W/usr/share/thingrevived/"
 
 # Broadcom's radio firmware. Proprietary: fetched at build time, never kept in this repository.
@@ -48,7 +49,7 @@ for u in apt-daily.timer apt-daily-upgrade.timer dpkg-db-backup.timer e2scrub_al
   ln -sfn /dev/null "$W/etc/systemd/system/$u"
 done
 
-for f in usr/bin/thingrevived usr/libexec/bluetooth/bluetoothd usr/bin/gpioset usr/bin/fw_setenv usr/sbin/sshd usr/bin/btattach usr/sbin/sgdisk; do
+for f in usr/bin/thingrevived usr/bin/openssl usr/libexec/bluetooth/bluetoothd usr/bin/gpioset usr/bin/fw_setenv usr/sbin/sshd usr/bin/btattach usr/sbin/sgdisk; do
   needs=$(chroot "$W" ldd "/$f")
   if echo "$needs" | grep "not found"; then echo "missing library for $f" >&2; exit 1; fi
 done

@@ -83,6 +83,7 @@ Then, on the Car Thing, run that one in place of the built-in one:
 
 ```
 chmod 755 /var/lib/thingrevived/dev/thingrevived
+mkdir -p /run/systemd/system/thingrevived.service.d
 printf '[Service]\nExecStart=\nExecStart=/var/lib/thingrevived/dev/thingrevived\n' > /run/systemd/system/thingrevived.service.d/dev.conf
 systemctl daemon-reload && systemctl restart thingrevived
 ```
