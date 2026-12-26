@@ -1,0 +1,12 @@
+[Unit]
+Description=Keep the USB login open for a computer that left its key
+After=systemd-networkd.service var.mount
+ConditionPathExists=/var/lib/thingrevived/ssh/authorized_keys
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/thingrevived/ssh start
+
+[Install]
+WantedBy=multi-user.target

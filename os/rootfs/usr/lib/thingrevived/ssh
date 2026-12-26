@@ -1,17 +1,14 @@
 #!/bin/sh
-# ssh on|off. "on" prints a password that works until the next restart.
+# ssh on|off|start. A login over the USB cable, and only there.
+#   on     prints a password that works until the next restart
+#   start  at power on, if a key was left with the password: the login stays open for that key alone
+#   off    closes it, and forgets the keys
 set -eu
 G=/sys/kernel/config/usb_gadget/thingrevived
-case "${1:-}" in
-on)
-    mkdir -p /var/lib/thingrevived/ssh /run/sshd
-    [ -f /var/lib/thingrevived/ssh/ssh_host_ed25519_key ] || ssh-keygen -q -t ed25519 -N '' -C thingrevived -f /var/lib/thingrevived/ssh/ssh_host_ed25519_key
-    P=$(tr -dc 'a-hj-km-np-z2-9' < /dev/urandom | head -c 10)
-    # the system is read-only, so the password lives in memory over the real file
-    umask 077
-    H=$(printf '%s' "$P" | openssl passwd -6 -stdin)
-    sed "s|^root:[^:]*:|root:$H:|" /usr/lib/thingrevived/shadow > /run/thingrevived/shadow
-    mountpoint -q /etc/shadow || mount --bind /run/thingrevived/shadow /etc/shadow
+S=/var/lib/thingrevived/ssh
+cable() {
+    mkdir -p "$S" /run/sshd /run/thingrevived; chmod 700 "$S"
+    [ -f "$S/ssh_host_ed25519_key" ] || ssh-keygen -q -t ed25519 -N '' -C thingrevived -f "$S/ssh_host_ed25519_key"
     if [ ! -d "$G" ]; then
         mountpoint -q /sys/kernel/config || mount -t configfs none /sys/kernel/config
         mkdir -p "$G/strings/0x409" "$G/configs/c.1/strings/0x409" "$G/functions/ncm.usb0"
@@ -20,15 +17,28 @@ on)
         echo 02:11:44:00:00:01 > "$G/functions/ncm.usb0/host_addr"; echo 02:11:55:00:00:01 > "$G/functions/ncm.usb0/dev_addr"
         ln -s "$G/functions/ncm.usb0" "$G/configs/c.1/"
     fi
-    ls /sys/class/udc | head -n 1 > "$G/UDC" 2>/dev/null || true
+    [ -n "$(cat "$G/UDC" 2>/dev/null)" ] || ls /sys/class/udc | head -n 1 > "$G/UDC" 2>/dev/null || true
     networkctl reload || true
-    systemctl start thingrevived-ssh.service
+}
+case "${1:-}" in
+on)
+    cable
+    P=$(tr -dc 'a-hj-km-np-z2-9' < /dev/urandom | head -c 10)
+    H=$(printf '%s' "$P" | openssl passwd -6 -stdin)
+    # The system is read-only, so the password lives in memory over the real file. The service puts it
+    # there: this script may run inside the app's own view of the files, which the login can't see.
+    (umask 077; sed "s|^root:[^:]*:|root:$H:|" /usr/lib/thingrevived/shadow > /run/thingrevived/shadow)
+    systemctl restart thingrevived-ssh.service
     echo "ssh root@10.42.1.2, password $P"
     ;;
+start)
+    cable
+    systemctl start --no-block thingrevived-ssh.service
+    ;;
 off)
+    rm -f "$S/authorized_keys" /run/thingrevived/shadow
     systemctl stop thingrevived-ssh.service
     [ -d "$G" ] && echo "" > "$G/UDC" 2>/dev/null || true
-    umount /etc/shadow 2>/dev/null || true
     ;;
-*) echo "usage: ssh on|off" >&2; exit 2 ;;
+*) echo "usage: ssh on|off|start" >&2; exit 2 ;;
 esac

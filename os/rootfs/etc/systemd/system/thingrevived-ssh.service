@@ -1,7 +1,11 @@
 [Unit]
 Description=SSH over the USB cable
+# its address may take a moment to appear
+StartLimitIntervalSec=0
 
 [Service]
+ExecStartPre=/bin/sh -c 'mountpoint -q /etc/shadow || [ ! -f /run/thingrevived/shadow ] || mount --bind /run/thingrevived/shadow /etc/shadow'
 ExecStart=/usr/sbin/sshd -D -e
+ExecStopPost=-/bin/sh -c 'mountpoint -q /etc/shadow && umount /etc/shadow'
 Restart=on-failure
 RestartSec=1

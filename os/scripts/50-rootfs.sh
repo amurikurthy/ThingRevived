@@ -38,7 +38,7 @@ install -m 600 "$W/etc/shadow" "$W/usr/lib/thingrevived/shadow"
 
 S="systemctl --root=$W --quiet"
 $S set-default multi-user.target
-$S enable thingrevived.service thingrevived-storage.service thingrevived-speed.service thingrevived-bluetooth.service thingrevived-good.path \
+$S enable thingrevived.service thingrevived-storage.service thingrevived-speed.service thingrevived-bluetooth.service thingrevived-usb.service thingrevived-good.path \
   systemd-networkd.service systemd-resolved.service systemd-timesyncd.service bluetooth.service
 for u in apt-daily.timer apt-daily-upgrade.timer dpkg-db-backup.timer e2scrub_all.timer e2scrub_reap.service fstrim.timer motd-news.timer man-db.timer \
   ssh.service ssh.socket getty@tty1.service serial-getty@ttyAML0.service console-getty.service systemd-networkd-wait-online.service systemd-hwdb-update.service \

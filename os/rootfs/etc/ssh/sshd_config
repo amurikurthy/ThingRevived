@@ -6,3 +6,4 @@ PasswordAuthentication yes
 UsePAM no
 X11Forwarding no
 Subsystem sftp internal-sftp
+AuthorizedKeysFile /var/lib/thingrevived/ssh/authorized_keys
