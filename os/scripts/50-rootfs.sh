@@ -53,5 +53,5 @@ for f in usr/bin/thingrevived usr/libexec/bluetooth/bluetoothd usr/bin/gpioset u
   needs=$(chroot "$W" ldd "/$f")
   if echo "$needs" | grep "not found"; then echo "missing library for $f" >&2; exit 1; fi
 done
-ln -sfn "$W" "$BUILD/rootfs"
+ln -sfn "$(basename "$W")" "$BUILD/rootfs"
 du -sm "$W"

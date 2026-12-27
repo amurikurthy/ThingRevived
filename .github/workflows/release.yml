@@ -1,5 +1,9 @@
-# Makes the ZIP and the APK of the version that main is at. Started by hand: Actions, release, Run workflow.
-# It ends in a draft release that nobody else sees. Its owner looks it over and publishes it.
+# Makes the next release from main: everything from its sources, signed, tried, and left as a draft for the owner to
+# publish. It runs when a pull request has been merged, or by hand: Actions, release, Run workflow.
+#
+# Who can get a version signed: whoever may merge into main or press the button, and nobody else. The keys are in the
+# environment "release", which only main can use. A pull request that isn't merged ends at the first `if`. This file is
+# always read from main, and what gets built is the commit on main, never the pull request's own branch.
 name: release
 on:
   workflow_dispatch:
@@ -9,84 +13,105 @@ on:
         type: choice
         options: [draft release, only the files to try]
         default: draft release
+  pull_request_target:
+    types: [closed]
+    branches: [main]
 permissions:
   contents: read
-concurrency: release
+# one after the other. When several wait, the last one has the others in it
+concurrency: ${{ (github.event_name == 'workflow_dispatch' || github.event.pull_request.merged) && 'release' || github.run_id }}
 jobs:
-  app:
-    # only from main, and only the owner and people with write access can start it
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04-arm
+  number:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' || github.event.pull_request.merged == true
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # without it GitHub doesn't show the drafts, which count too
+    outputs:
+      version: ${{ steps.pick.outputs.version }}
+      sha: ${{ steps.pick.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
-      - name: Is this a new version?
-        if: inputs.make == 'draft release'
+        with: { ref: main, fetch-depth: 0, persist-credentials: false }
+      - id: pick
+        env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}", SHA: "${{ github.event.pull_request.merge_commit_sha || github.sha }}" }
         run: |
-          V=$(sed -n 's/^version = "\(.*\)"/\1/p' app/Cargo.toml | head -n 1)
-          if git ls-remote --exit-code --tags origin "refs/tags/v$V" > /dev/null; then echo "::error::$V is released already. Raise the version in app/Cargo.toml and phone/AndroidManifest.xml first"; exit 1; fi
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libinput-dev libudev-dev libgbm-dev libxkbcommon-dev libfontconfig1-dev libdrm-dev libegl-dev
-      - run: cd app && cargo test --locked && cargo build --locked --release --target aarch64-unknown-linux-gnu
-      - uses: actions/upload-artifact@v4
-        with: { name: app, path: app/target/aarch64-unknown-linux-gnu/release/thingrevived }
-  files:
-    needs: app
+          git merge-base --is-ancestor "$SHA" origin/main || { echo "::error::$SHA is not on main"; exit 1; }
+          git checkout -q "$SHA"
+          V=$(tools/version.py --after $( (gh api --paginate "repos/$GH_REPO/releases" --jq '.[].tag_name'; git tag) | grep -xE 'v[0-9]{1,3}(\.[0-9]{1,3}){2}'))
+          echo "version=$V" >> "$GITHUB_OUTPUT"; echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "::notice::This will be $V"
+  keys:
+    # first, because the rest takes a while
+    needs: number
     runs-on: ubuntu-24.04
-    # holds the two signing keys, and lets only main have them
     environment: release
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: 21 }
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq mtools dosfstools gdisk u-boot-tools rsync python3-pil aapt zipalign apksigner
+        with: { ref: "${{ needs.number.outputs.sha }}", persist-credentials: false }
+      - name: Are the two keys the ones that phones and Car Things trust?
+        env: { UPDATE_KEY: "${{ secrets.UPDATE_KEY }}", APK_KEY: "${{ secrets.APK_KEY }}" }
+        run: .github/keys.sh "$RUNNER_TEMP/keys"; r=$?; rm -rf "$RUNNER_TEMP/keys"; exit $r
+        shell: bash {0}
+  build:
+    needs: [number, keys]
+    uses: ./.github/workflows/system.yml
+    with: { version: "${{ needs.number.outputs.version }}", sha: "${{ needs.number.outputs.sha }}" }
+  sign:
+    needs: [number, build]
+    runs-on: ubuntu-24.04
+    environment: release
+    env: { BUILD: /home/runner/work/_temp/build }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ needs.number.outputs.sha }}", persist-credentials: false }
+      - run: python3 tools/version.py "$V"
+        env: { V: "${{ needs.number.outputs.version }}" }
       - uses: actions/download-artifact@v4
-        with: { name: app, path: got }
-      - name: Get the system it goes into
-        run: . os/scripts/versions.sh && curl -fsSL --retry 3 -o got/system.zip "$SYSTEM_URL"
-      - name: Put it together and sign it
-        env:
-          UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
-          APK_KEY: ${{ secrets.APK_KEY }}
+        with: { path: parts }
+      - name: What the versions that are out there have in common
         run: |
-          umask 077; K=$RUNNER_TEMP/keys; mkdir -p "$K"; trap 'rm -rf "$K"' EXIT
-          [ -n "$UPDATE_KEY" ] && [ -n "$APK_KEY" ] || { echo "::error::The secrets UPDATE_KEY and APK_KEY aren't both set, in Settings, Environments, release"; exit 1; }
-          { echo "-----BEGIN PRIVATE KEY-----"; printf '%s\n' "$UPDATE_KEY" | grep -v -e ----- | tr -d '[:space:]'; echo; echo "-----END PRIVATE KEY-----"; } > "$K/update.pem"
-          printf %s "$APK_KEY" | tr -d '[:space:]' | base64 -d > "$K/key.pk8"; cp phone/release.crt "$K/cert.pem"
-          unset APK_KEY
-          umask 022; sudo env PATH="$PATH" BUILD="$RUNNER_TEMP/build" APP=got/thingrevived UPDATE_KEY="$K/update.pem" KEY="$K" bash os/scripts/70-release.sh got/system.zip files
-          sudo chown -R "$USER" files
+          # the repository's own list is for the first release, when there is none to ask
+          curl -sSL --retry 3 -o base.list.gz -w '%{http_code}' "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/update-base.list.gz" > code
+          case $(cat code) in 200) ;; 404) rm base.list.gz ;; *) echo "::error::GitHub answered $(cat code)"; exit 1 ;; esac
+      - name: Put it together and sign it
+        env: { UPDATE_KEY: "${{ secrets.UPDATE_KEY }}", APK_KEY: "${{ secrets.APK_KEY }}" }
+        run: |
+          K=$RUNNER_TEMP/keys; trap 'rm -rf "$K"' EXIT
+          .github/keys.sh "$K"; unset UPDATE_KEY APK_KEY
+          .github/package.sh parts "$K" files
       - uses: actions/upload-artifact@v4
         with: { name: files, path: files, compression-level: 0 }
   try:
-    needs: files
-    runs-on: ubuntu-24.04
+    needs: [number, sign]
+    runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
+        with: { ref: "${{ needs.number.outputs.sha }}", persist-credentials: false }
       - uses: actions/download-artifact@v4
         with: { name: files, path: files }
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-arm mtools u-boot-tools python3-pil
-      - name: Flash it with Terbium's own code, onto a pretend Car Thing
-        run: tests/terbium/check.sh files/ThingRevived-*.zip
-      - name: Start what was flashed
-        run: |
-          printf 'until renderer: 400\nwait 20\nshot first\n' > steps.txt
-          python3 tests/emulator.py /var/tmp/thingrevived-terbium/flashed.img screen --script steps.txt
+      - uses: actions/download-artifact@v4
+        with: { name: try-update, path: got }
+      - run: .github/try.sh files
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: first-screen, path: "screen/*.png" }
+        with: { name: first-screen, path: "out/start/*.png" }
   draft:
-    if: inputs.make == 'draft release'
-    needs: [files, try]
+    if: inputs.make != 'only the files to try'
+    needs: [number, try]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+    env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}", V: "${{ needs.number.outputs.version }}", SHA: "${{ needs.number.outputs.sha }}" }
     steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ needs.number.outputs.sha }}", persist-credentials: false }
       - uses: actions/download-artifact@v4
         with: { name: files, path: files }
-      - name: Put both on a draft release
-        env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
-        run: |
-          cd files; sha256sum -c SHA256SUMS
-          V=$(ls ThingRevived-*.apk | sed 's/ThingRevived-\(.*\)\.apk/\1/')
-          if gh api "repos/$GH_REPO/releases" --jq '.[].tag_name' | grep -qx "v$V"; then echo "::error::There is a release or a draft for $V already. Delete the old draft first"; exit 1; fi
-          gh release create "v$V" --draft --target "$GITHUB_SHA" --title "ThingRevived $V" --notes-file notes.md ThingRevived-* SHA256SUMS
-          echo "The draft is on the [releases page](https://github.com/$GH_REPO/releases). Look it over, press the pencil, then **Publish release**." >> "$GITHUB_STEP_SUMMARY"
+      - run: |
+          (cd files && sha256sum -c SHA256SUMS)
+          .github/notes.sh "$V" "$SHA" files/SHA256SUMS > notes.md
+          old=$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select(.draft and .author.login == "github-actions[bot]") | .id')
+          gh release create "v$V" --draft --target "$SHA" --title "ThingRevived $V" --notes-file notes.md files/ThingRevived-*.zip files/ThingRevived-*.apk files/SHA256SUMS files/update-base.list.gz
+          # drafts of earlier runs that were never published have nothing that this one doesn't
+          for i in $old; do gh api -X DELETE "repos/$GH_REPO/releases/$i"; done
+          echo "**$V** is a draft on the [releases page](https://github.com/$GH_REPO/releases). To publish it, press the pencil there and then **Publish release**." >> "$GITHUB_STEP_SUMMARY"

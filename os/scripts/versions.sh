@@ -8,9 +8,12 @@ FIPTOOLS_URL=https://github.com/ThingLabsOSS/superbird-fip-tools
 FIPTOOLS_REV=b1992a16cc9aa393920b701d1d39c3fedfb68d8d
 META_URL=https://github.com/JoeyEamigh/yocto-superbird
 META_REV=6c72b0afe0c461f5e14b6256d949737f32d74055
-# the system that 70-release.sh puts a new app into: the last one that was built whole and tried
-SYSTEM_URL=https://github.com/amurikurthy/ThingRevived/releases/download/v0.3.6/ThingRevived-0.3.6-terbium.zip
-SYSTEM_SHA256=36fc903a05d8287dd49fcf6c889cadb27b744c853c8c4f2f47d1d5e33cc71849
+# Ubuntu as it was at this moment, so the same packages come out each time. A later moment brings Ubuntu's fixes, and
+# then the update for the phone app gets as much bigger
+UBUNTU_URL=https://snapshot.ubuntu.com/ubuntu/20261226T120000Z
+# what the kernel says about when it was made. Kept as it is, the kernel comes out byte for byte the same, and stays
+# out of the update. Change both with anything in os/kernel
+export KBUILD_BUILD_VERSION=2 KBUILD_BUILD_TIMESTAMP="Sat Dec 26 17:51:01 UTC 2026"
 BUILD=${BUILD:-/var/tmp/thingrevived}
 TOP=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 CROSS_COMPILE=aarch64-linux-gnu-

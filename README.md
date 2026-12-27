@@ -196,24 +196,34 @@ half of `os/update-key.pub`. For a project of your own, make a key and put its p
 ```
 openssl genpkey -algorithm ed25519 -out update.pem
 openssl pkey -in update.pem -pubout -outform DER | tail -c 32 | od -An -v -tx1 | tr -d ' \n' > os/update-key.pub
-UPDATE_KEY=update.pem BASES="car-0.3.0.list.gz" sudo -E os/scripts/60-image.sh   # out/update
+UPDATE_KEY=update.pem BASES=os/update-base.list.gz sudo -E os/scripts/60-image.sh   # out/update
 CAR=out/update phone/build.sh                                                     # an app that brings it
 ```
 
 `BASES` are the lists that this step wrote for earlier versions. Files they all have are left out, which
-keeps an update small. Raise the version in `app/Cargo.toml` and `phone/AndroidManifest.xml` first.
+keeps an update small. Raise the version first, with `tools/version.py`.
 
 ### Releases
 
-GitHub makes both files itself. Raise the version in `app/Cargo.toml`, `app/Cargo.lock` and
-`phone/AndroidManifest.xml` (and its `versionCode`), write what is new in [docs/CHANGES.md](docs/CHANGES.md), and push.
-Then **Actions, release, Run workflow** builds and signs them, flashes the ZIP onto a pretend Car Thing, starts it, and
-leaves a draft on the releases page to look over and publish.
+GitHub makes them from the sources, and nothing is uploaded by hand. When a pull request is merged into `main`,
+[release.yml](.github/workflows/release.yml) builds Linux, the boot loader, Ubuntu's part and both apps, signs the update
+and the APK, flashes the ZIP onto a pretend Car Thing and starts it, puts the update onto an older system, and leaves a
+draft on the releases page. Publishing the draft is a person's last look. **Actions, release, Run workflow** does the
+same without a pull request.
 
-It puts the new app into the system of the last ZIP that was built whole and tried, which `os/scripts/versions.sh`
-names, so Linux, Ubuntu and the firmware stay as they were ([70-release.sh](os/scripts/70-release.sh)). A change to those
-needs `build.sh` first. The two signing keys are secrets of the environment **release**, for `main` alone:
-`UPDATE_KEY` and `APK_KEY`. A fork needs keys of its own, and its own `os/update-key.pub` and `phone/release.crt`.
+- **The number** is the one in `app/Cargo.toml` if that is later than every release and draft, and else one more than the
+  last, so 0.3.6 is followed by 0.3.7. For another step, run `tools/version.py 0.4.0` in the pull request
+- **What is new** comes from the part for that version in [docs/CHANGES.md](docs/CHANGES.md), or else from the titles of the pull
+  requests
+- **Who can**: everyone with the right to merge into this repository or to start its workflows. The two keys are secrets of
+  the environment **release**, `UPDATE_KEY` and `APK_KEY`, which only `main` can use. A pull request gets its checks
+  without them, and changes to the build are tried with throwaway keys ([system.yml](.github/workflows/system.yml))
+
+Merging is what lets code run beside the keys, so read a pull request to the end first, most of all in `.github`, `os`,
+`tools` and `phone/build.sh`. A fork needs keys of its own, and its own `os/update-key.pub` and `phone/release.crt`.
+
+Ubuntu's packages come from its archive as it was at the moment that `os/scripts/versions.sh` names. A later moment
+brings its fixes, and makes the update for the phone app that much bigger.
 
 ## Testing
 

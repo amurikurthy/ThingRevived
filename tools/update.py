@@ -3,6 +3,9 @@
 
   update.py --rootfs DIR --boot DIR --version V --key update.pem --out DIR [--base LIST.gz]...
 
+It also writes update-base.list.gz: what this version and all of those have in common. That one list is enough as the
+--base of the next version.
+
 Run it as root on the folders that 50-rootfs.sh and 60-image.sh made. --base is the list of an earlier version
 (car-V.list.gz, written here each time): files that all of them have already are named but not packed. An
 update works on any version whose list was given, and on later ones. With no --base everything is packed.
@@ -70,4 +73,6 @@ with tempfile.TemporaryFile() as body:
 size = (out / "car.update").stat().st_size
 (out / "car.json").write_text(json.dumps({"version": a.version, "layout": LAYOUT, "size": size}))
 for n, p in sorted(names, reverse=True)[:12]: print(f"{n / 1e6:8.2f} MB  {p}")
+common = {part: [{k: e[k] for k in ("p", "t", "h", "c") if k in e} for e in entries if e["t"] == "f" and (have[part] is None or (e["p"], e["h"], e.get("c")) in have[part])] for part, entries in (("root", root), ("boot", boot))}
+(out / "update-base.list.gz").write_bytes(gzip.compress(json.dumps({"version": f"up to {a.version}", **common}, separators=(",", ":")).encode(), 9, mtime=0))
 print(f"{len(names)} files packed, {size / 1e6:.1f} MB in all")

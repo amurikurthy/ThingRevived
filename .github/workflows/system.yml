@@ -1,0 +1,126 @@
+# Builds the whole system for the Car Thing from its sources: Linux, the boot loader, Ubuntu and the app. release.yml
+# signs what comes out. After a change to one of these files it also runs by itself, as a trial with throwaway keys.
+# Nothing here can reach the real keys or make a release, so it is safe for anyone's pull request.
+name: system
+on:
+  workflow_call:
+    inputs:
+      version: { type: string, required: true }
+      sha: { type: string, required: true }
+  push:
+    branches: [main]
+    paths: [os/**, tools/**, phone/build.sh, app/src/update.rs, tests/release.sh, tests/update.sh, tests/emulator.py, tests/terbium/**, .github/package.sh, .github/try.sh, .github/workflows/system.yml]
+  pull_request:
+    paths: [os/**, tools/**, phone/build.sh, app/src/update.rs, tests/release.sh, tests/update.sh, tests/emulator.py, tests/terbium/**, .github/package.sh, .github/try.sh, .github/workflows/system.yml]
+permissions:
+  contents: read
+env:
+  BUILD: /home/runner/work/_temp/build
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ inputs.sha || github.sha }}" }
+      - uses: actions/cache@v4
+        id: made
+        with: { path: made, key: "linux-${{ hashFiles('os/kernel/**', 'os/scripts/20-kernel.sh', 'os/scripts/versions.sh') }}" }
+      - if: steps.made.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq build-essential bc bison flex libssl-dev libelf-dev gcc-aarch64-linux-gnu
+          os/scripts/20-kernel.sh
+          mkdir made && cp "$BUILD"/linux/arch/arm64/boot/{Image,dts/amlogic/meson-g12a-superbird.dtb} made/
+      - run: sha256sum made/*
+      - uses: actions/upload-artifact@v4
+        with: { name: linux, path: made }
+  boot:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ inputs.sha || github.sha }}" }
+      - uses: actions/cache@v4
+        id: made
+        with: { path: made, key: "boot-${{ hashFiles('os/scripts/30-boot.sh', 'os/scripts/versions.sh') }}" }
+      - if: steps.made.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq build-essential bc bison flex libssl-dev libgnutls28-dev device-tree-compiler gcc-aarch64-linux-gnu golang-go swig python3-dev python3-setuptools
+          os/scripts/30-boot.sh
+          mkdir made && cp "$BUILD/superbird-boot.bin" made/
+      - run: sha256sum made/*
+      - uses: actions/upload-artifact@v4
+        with: { name: boot, path: made }
+  app:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ inputs.sha || github.sha }}" }
+      - if: inputs.version
+        run: python3 tools/version.py "$V"
+        env: { V: "${{ inputs.version }}" }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libinput-dev libudev-dev libgbm-dev libxkbcommon-dev libfontconfig1-dev libdrm-dev libegl-dev
+      - run: os/scripts/40-app.sh
+      - name: Test it, and keep the program that tests/update.sh needs
+        run: |
+          cd app && cargo test --locked
+          cp "$(cargo test --locked --no-run 2>&1 | sed -n 's/.*(\(target.*\))$/\1/p')" "$BUILD/try-update"
+      - uses: actions/upload-artifact@v4
+        with: { name: app, path: "${{ env.BUILD }}/thingrevived" }
+      - uses: actions/upload-artifact@v4
+        with: { name: try-update, path: "${{ env.BUILD }}/try-update" }
+  rootfs:
+    needs: app
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ inputs.sha || github.sha }}" }
+      - if: inputs.version
+        run: python3 tools/version.py "$V"
+        env: { V: "${{ inputs.version }}" }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq debootstrap rsync
+      - uses: actions/cache@v4
+        id: made
+        with: { path: base.tar.zst, key: "ubuntu-${{ hashFiles('os/scripts/10-base.sh', 'os/scripts/versions.sh') }}" }
+      - run: mkdir -p "$BUILD"
+      - if: steps.made.outputs.cache-hit != 'true'
+        run: sudo os/scripts/10-base.sh "$BUILD/base" && sudo tar --xattrs --xattrs-include='*' --numeric-owner -C "$BUILD" -I 'zstd -T0' -cf base.tar.zst base
+      - if: steps.made.outputs.cache-hit == 'true'
+        run: sudo tar --xattrs --xattrs-include='*' --numeric-owner -C "$BUILD" -xpf base.tar.zst
+      - uses: actions/download-artifact@v4
+        with: { name: app, path: "${{ env.BUILD }}" }
+      - run: |
+          sudo --preserve-env=BUILD os/scripts/50-rootfs.sh
+          sudo tar --xattrs --xattrs-include='*' --numeric-owner -C "$BUILD" -I 'zstd -T0' -cf rootfs.tar.zst "$(readlink "$BUILD/rootfs")" rootfs
+      - uses: actions/upload-artifact@v4
+        with: { name: rootfs, path: rootfs.tar.zst, compression-level: 0 }
+  # only on its own: a release has its own two jobs for this, in release.yml
+  package:
+    if: ${{ !inputs.version }}
+    needs: [linux, boot, rootfs]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: parts }
+      - name: Keys for this one time
+        run: |
+          mkdir keys; openssl genpkey -algorithm ed25519 -out keys/update.pem
+          openssl pkey -in keys/update.pem -pubout -outform DER | tail -c 32 | od -An -v -tx1 | tr -d ' \n' > os/update-key.pub
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=trial -keyout keys/key.pem -out phone/release.crt
+          openssl pkcs8 -topk8 -nocrypt -outform DER -in keys/key.pem -out keys/key.pk8
+      - run: .github/package.sh parts keys files
+      - run: cp os/update-key.pub files/
+      - uses: actions/upload-artifact@v4
+        with: { name: trial, path: files, compression-level: 0 }
+  try:
+    needs: package
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: trial, path: files }
+      - uses: actions/download-artifact@v4
+        with: { name: try-update, path: got }
+      - run: mv files/update-key.pub os/ && .github/try.sh files
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: first-screen, path: "out/start/*.png" }

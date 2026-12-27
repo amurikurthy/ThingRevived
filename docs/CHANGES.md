@@ -1,12 +1,16 @@
 # What changed
 
-The part for a version goes onto its release page. Write it before the release is made.
+The part for a version goes onto its release page. A version without one gets the titles of its pull requests there.
 
 ## 0.3.6
 
 - Press the artist's name on the player for their page, with songs and albums
 - The line above the title names the playlist, artist or album the song plays from, and opens it
 - The button with the waves lists similar songs. Spotify keeps its own song radio from apps, so this is a mix
+
+This is the first version published here. The same source, built by hand, runs on one real Car Thing with one Android
+phone, where it came as an update. If you have that 0.3.6 already, nothing changes: it has the same number, so neither
+the phone nor the Car Thing offers it again.
 
 ## 0.3.5
 

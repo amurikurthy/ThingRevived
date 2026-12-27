@@ -348,6 +348,18 @@ mod tests {
         assert!(e.to_string().contains("flashed"), "{e}");
         fs::remove_dir_all(d).unwrap();
     }
+    /// For tests/update.sh: a real update onto a real system. It has to become what the update was made from.
+    #[test]
+    #[ignore]
+    fn a_real_one() {
+        let at = |n: &str| PathBuf::from(std::env::var(n).unwrap_or_else(|_| panic!("{n} is not set")));
+        let mut p = Package::open_with(&at("UPDATE"), &std::env::var("KEY").unwrap()).unwrap();
+        for (boot, top) in [(true, at("BOOT")), (false, at("SYSTEM"))] {
+            assert!(p.check(boot, &top, &mut |_| ()).is_err(), "it was the new version already");
+            p.apply(boot, &top, boot, &mut |_| ()).unwrap();
+            p.check(boot, &top, &mut |_| ()).unwrap();
+        }
+    }
     #[test]
     fn versions() { assert!(newer("0.10.0", "0.9.9") && newer("1.0", "0.3.0") && !newer("0.3.0", "0.3.0") && !newer("0.2.9", "0.3.0")); }
 }
