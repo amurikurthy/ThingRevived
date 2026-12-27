@@ -94,7 +94,7 @@ with each version, which `docs/USB.md` describes.
 | What | How | Result |
 |---|---|---|
 | The link's format, updates and their signatures, Bluetooth messages, a phone that is slow to answer, lyric timing, forecasts, settings, touch, keyboard, words from a swipe, pacing | `cargo test` | 48 of 48 pass |
-| Every screen at all four sizes, by touch and by knob, with all data through the phone app's own code, over a link held to 150 KB a second | `tests/app.sh`: against stand-ins for Spotify, LRCLIB, MusicBrainz and Open-Meteo, with invented music | All checks pass, 72 pictures |
+| Every screen at all four sizes, by touch and by knob, with all data through the phone app's own code, over a link held to 150 KB a second | `tests/app.sh`: against stand-ins for Spotify, LRCLIB, MusicBrainz and Open-Meteo, with invented music | All checks pass, 78 pictures |
 | Thumbs on Home: arcs, slants, slow starts, short flicks, a turn on the way, a touch that stops a shelf or comes right after a swipe | the same | Each moves what it is meant for, and none opens an album |
 | Nothing overlaps, is cut off or sits under the knob: some 80 screens at each of the four sizes, with very long and odd names | `GALLERY=0123 tests/app.sh`, which walks through everything on screen and measures it, and then a look at the pictures | Passes |
 | What the knob is on ends up all in view: Home, Library, liked songs, a playlist, an album, Search, Settings, notifications, the queue, at each size, with slow and fast turns, after a finger, while a list glides, and when a shelf is filled anew | the same | Passes |

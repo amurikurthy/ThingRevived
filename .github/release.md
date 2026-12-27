@@ -2,7 +2,7 @@ A fast music screen for the Spotify Car Thing, with an Android app that brings i
 
 ## Install
 
-**New to it?** Get the ZIP and the APK below and follow the [install guide](https://github.com/amurikurthy/ThingRevived/blob/main/docs/INSTALL.md). The first flash replaces everything on the Car Thing.
+**New to it?** Get the ZIP and the APK below and follow the [install guide](https://github.com/amurikurthy/ThingRevived#install). The first flash replaces everything on the Car Thing.
 
 1. Flash `ThingRevived-VERSION-terbium.zip` with [Terbium](https://terbium.app) in Chrome or Edge.
 2. Install `ThingRevived-VERSION.apk` on an Android phone (13 or later) and press **Connect the Car Thing**.

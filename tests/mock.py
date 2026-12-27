@@ -126,7 +126,7 @@ class H(BaseHTTPRequestHandler):
         if p.startswith("/geo/"): return self.send({"results": [{"name": "Lakeside", "admin1": "Ohio", "latitude": 41.5, "longitude": -82.7}, {"name": "Lakeside", "admin1": "Montana", "latitude": 48.0, "longitude": -114.2}]})
         if p.startswith("/meteo/"):
             days = [time.strftime("%Y-%m-%d", time.gmtime(time.time() + 86400 * i)) for i in range(6)]
-            hours = {"time": [time.strftime("%Y-%m-%dT%H:00", time.gmtime(1798131600 + 3600 * i)) for i in range(9)], "temperature_2m": [30.6, 30, 29, 28, 26, 25, 24, 22, 21], "weather_code": [73, 73, 71, 3, 3, 2, 0, 0, 0], "is_day": [1, 1, 0, 0, 0, 0, 0, 0, 0], "precipitation_probability": [80, 75, 60, 30, 15, 5, 0, 0, 0]}
+            hours = {"time": [time.strftime("%Y-%m-%dT%H:00", time.gmtime(time.time() + 3600 * (i - 5))) for i in range(9)], "temperature_2m": [30.6, 30, 29, 28, 26, 25, 24, 22, 21], "weather_code": [73, 73, 71, 3, 3, 2, 0, 0, 0], "is_day": [1, 1, 0, 0, 0, 0, 0, 0, 0], "precipitation_probability": [80, 75, 60, 30, 15, 5, 0, 0, 0]}
             return self.send({"timezone": "America/New_York", "current": {"temperature_2m": 30.6, "apparent_temperature": 22.8, "relative_humidity_2m": 71, "wind_speed_10m": 11.6, "weather_code": 73, "is_day": 1}, "hourly": hours, "daily": {"time": days, "weather_code": [73, 3, 61, 0, 2, 71], "temperature_2m_max": [33, 36, 41, 38, 35, 29], "temperature_2m_min": [24, 25, 30, 22, 20, 15], "precipitation_probability_max": [85, 10, 70, 0, 5, 45]}})
         self.send({"error": "no such path"}, 404)
     do_GET = do_PUT = do_POST = do_DELETE = handle_any

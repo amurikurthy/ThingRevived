@@ -1,336 +1,248 @@
-# ThingRevived
+<h1 align="center">ThingRevived</h1>
 
-A fast music screen for the Spotify Car Thing (superbird), with a small Android app that brings it
-what your phone plays, lyrics, weather, calls and the notifications you choose, and your Spotify library
-if you link it. The two talk over Bluetooth and find each other by themselves.
+<p align="center">
+  A fast, full music screen for the Spotify Car Thing.<br>
+  It gets everything it shows from your Android phone, over Bluetooth.
+</p>
 
-**State: 0.3.6.** It runs on a real Car Thing with an Android phone, so far on one of each. See
-[What is tested](#what-is-tested) before you flash.
+<p align="center">
+  <a href="https://github.com/amurikurthy/ThingRevived/releases/latest"><b>Download</b></a> ·
+  <a href="#install"><b>Install</b></a> ·
+  <a href="docs/INSTALL.md"><b>Help</b></a> ·
+  <a href="docs/CHANGES.md"><b>What changed</b></a> ·
+  <a href="docs/BUILDING.md"><b>Build it</b></a>
+</p>
 
-**To install it**, get both files from [the releases](https://github.com/amurikurthy/ThingRevived/releases) and
-follow [docs/INSTALL.md](docs/INSTALL.md).
+<p align="center">
+  <img src="docs/screens/player.png" width="800" alt="The player: a large cover, the song and its artist, play, skip, shuffle and repeat, and buttons for like, lyrics, queue and similar songs">
+</p>
 
-| Home | Player | Lyrics |
-|---|---|---|
-| ![Home](docs/screens/home.png) | ![Player](docs/screens/player.png) | ![Lyrics](docs/screens/lyrics.png) |
-
-| Weather | A call comes in | The phone app |
-|---|---|---|
-| ![Weather](docs/screens/weather.png) | ![A call](docs/screens/call.png) | <img src="docs/screens/phone-app.png" width="200" alt="The phone app"> |
+ThingRevived replaces the software on the Car Thing with its own system: Linux underneath, and one app that draws
+every screen straight to the panel. A small Android app brings it what your phone plays, lyrics, weather, calls and
+notifications. The two find each other whenever the Car Thing gets power, with nothing to open.
 
 ## What it does
 
-- **Home** with what you played lately, playlists, albums, top artists and the artists you follow
-- **Library**, **search**, album, playlist and artist pages
-- **From the song to more**: press the artist's name for their songs and albums, or the line above the title
-  for the playlist or album that the song plays from. The button with the waves lists songs like it
-- **Player** with cover, title, artist, seek, play, back, forward, shuffle, loop, like, queue and
-  "play on" for your speakers and computers
-- **Synced lyrics**, with one timing for all songs in Settings
-- **Weather** on one screen: now, the next hours and five days
-- **Any player on the phone**, with nothing linked: title, cover, lyrics, play, skip and seek, and
-  shuffle, loop, like and what comes next where the player offers them, as Spotify does
-- **Calls and notifications** as a small card on top, from the apps you pick. The screen under it stays
-  in use, and Back puts it away
-- **A page with every notification** that waits on the phone, from every app. Press one to read it whole, and
-  turn the knob for the next
-- **A bar on top** with the time, the weather, and whether your phone is there, online and charged
-- **Quick settings**: pull down from the top, or hold the button on top, for brightness, the sleep timer
-  and the clock screen
-- **Everything from the knob**: turn to move, press to choose. Hold it on the player to reach every
-  button there. In Settings, press a row, turn to change it, press again to leave
-- **Four sizes** for everything on screen, Extra large to start with, each with nothing to tap behind the knob
-- **A keyboard** laid out as on an Android phone, below the knob: rows set in by half a key, held letters
-  for digits and signs, and keys that count when the finger lands beside them. Swipe over the letters to
-  write a word at once, or tap in the text to put the cursor there. It goes away when you scroll
-- **Updates from the phone**, over Bluetooth, with the version before kept to go back to
-- Four preset buttons: hold one to save what is playing, or let it open a page or control playback
-- A clock screen and automatic brightness
+| | |
+|---|---|
+| ![Home, with shelves of what was played lately and playlists](docs/screens/home.png) | ![Lyrics, with the line that is sung highlighted](docs/screens/lyrics.png) |
+| **Home.** What you played lately, playlists, albums, and the artists you follow | **Lyrics** in time with the song, also while it plays on another device |
+| ![An artist's page with songs and albums](docs/screens/artist.png) | ![Songs like the one that is playing](docs/screens/songs-like.png) |
+| **From the song to more.** Press the artist's name for their page, or the line above the title for the playlist or album it plays from | **Songs like this one**, mixed from its artists, who they record with, and your own playlists |
+| ![The notifications page](docs/screens/notifications.png) | ![A call comes in over the player](docs/screens/call.png) |
+| **Notifications.** Every unread one on a page of its own, and pop-ups from the apps you choose | **Calls.** See who it is, answer, decline and hang up |
+| ![Search with the keyboard open](docs/screens/search.png) | ![Weather: now, the next hours and five days](docs/screens/weather.png) |
+| **Search**, with a keyboard laid out as on your phone. Tap, or swipe over the letters | **Weather** on one screen: now, the next hours, and five days |
+| ![Quick settings: brightness, sleep timer, clock screen](docs/screens/quick-settings.png) | ![The clock screen](docs/screens/clock.png) |
+| **Quick settings.** Pull down from the top for brightness, the sleep timer and Settings | **A clock screen** for when nothing has to be pressed |
 
-Without the app it still works as a Bluetooth screen: song, artist, position, play, pause, skip and
-volume for whatever your phone is playing.
+And:
 
-## Setting up
+- **Any player.** Song, cover, lyrics and controls work with whatever plays on the phone. Spotify gives the most
+- **Queue, shuffle, repeat, like**, and choosing which of your devices plays
+- **The knob does everything.** Turn to move, press to choose. On the player it is the volume, and holding it reaches
+  every button there
+- **Four preset buttons.** Hold one to save what is playing, or let it open a page or control playback
+- **Four sizes** for everything on screen, from Small to Extra large
+- **Updates over Bluetooth**, with the version before kept to go back to
 
-The short version of all this is in [docs/INSTALL.md](docs/INSTALL.md).
+| Small | Extra large, which it starts with |
+|---|---|
+| ![The library at the size Small](docs/screens/size-small.png) | ![The library at the size Extra large](docs/screens/size-extra-large.png) |
 
-You need the two files of the same version: `ThingRevived-….apk` for the phone (Android 13 or later) and
-the ZIP for the Car Thing, from [the releases](https://github.com/amurikurthy/ThingRevived/releases). Or
-[build both](#building) yourself.
+*Every picture here comes from the app itself. The music, the people and the messages in them are invented.*
 
-1. **Install the app.** Open the APK on the phone. Android asks to allow installs from the app you opened
-   it with, and Play Protect may warn that it doesn't know the developer.
-2. **Flash the Car Thing**, as [below](#flashing), and give it power.
-3. In the app, press **Connect the Car Thing**, allow what Android asks, and pick ThingRevived. If both
-   show a number, check that it is the same.
-4. Under **Permissions** in the app, press **Fix** beside whatever isn't on. For notification access,
-   Android first says it is a **restricted setting**, because the app isn't from a store. Close that
-   message, open **App info**, tap the three dots at the top, choose **Allow restricted settings**, and
-   press Fix again.
-5. Under **On the Car Thing**, choose which apps may pop up. At first only your text messages do.
-6. Only if you want your Spotify library on the Car Thing: press **Link Spotify**, as
-   [below](#linking-spotify-if-you-want-its-library).
+## Before you start
 
-From then on nothing needs opening. When the Car Thing gets power it calls the phone, Android starts the
-app, and the app gets Spotify ready, so the last song, its cover and its lyrics are there.
+You need:
 
-### What the app may do, and why
+- a **Spotify Car Thing** and a **USB-A to USB-C cable** that carries data, such as the one it came with
+- a **computer** with **Chrome** or **Edge**, only for the first install
+- an **Android phone** with Android 13 or later. An iPhone can pair as a simple remote, but gets no app
 
-| Permission | For | Without it |
+Good to know:
+
+- **The first install erases the Car Thing**, Spotify's own software included. There is a
+  [way back](#going-back-to-spotifys-software).
+- **How far it is tested.** 0.3.6 runs on one real Car Thing with one Android phone, where it arrived as an update. The
+  0.3.6 ZIP itself has only been flashed onto an emulated Car Thing so far. An earlier ZIP, 0.3.0, was flashed onto the
+  real one. [All that was tried](docs/TESTED.md)
+- **Android may ask for a day's wait** before it installs apps from outside a store. [See step 4](#4-install-the-app-on-your-phone)
+  before you plan an evening around this.
+
+## Install
+
+From a Car Thing as Spotify sold it to a working one, in six steps. If something goes differently,
+[docs/INSTALL.md](docs/INSTALL.md) has the answers.
+
+**Already on ThingRevived 0.3.0 or later?** You don't flash anything. Go to [Updating](#updating).
+
+### 1. Get the two files
+
+From [the latest release](https://github.com/amurikurthy/ThingRevived/releases/latest), under **Assets**:
+
+| File | For | Get it on |
 |---|---|---|
-| Nearby devices | Talking to the Car Thing | Nothing works |
-| Notification access (a switch in Settings) | The song on in any app, calls, pop-ups, and the notifications page | Spotify still works, but controls answer slower, and the rest is missing |
-| Phone calls | Answering and hanging up. It can't place calls or see your call list | You see who calls, and answer on the phone |
-| Notifications | The quiet note Android wants while an app stays connected | It still works |
-| Companion device (you pick the Car Thing from Android's list) | Starting by itself | Open the app to connect |
-| Installing apps (Android asks when you press Update) | Updating this app | Install the new APK by hand |
-| Given at install: internet, running while connected, starting after a restart | Spotify, covers, lyrics, weather, looking for updates, and staying connected | |
+| `ThingRevived-…-terbium.zip` | the Car Thing. Leave it packed | the computer |
+| `ThingRevived-….apk` | the phone | the phone |
 
-What Android does not let an app do: turn on notification access or allow restricted settings by itself,
-start again after someone pressed **Force stop**, or open Spotify on a locked phone's screen. Some phone
-makers add battery saving that puts apps to sleep; if it stops connecting by itself, set ThingRevived to
-**Unrestricted** under App info, Battery.
+Both have to be from the same release.
 
-It never asks for location, contacts, messages, the call list or files. What your notifications say goes to
-the Car Thing and nowhere else, and is never saved or logged. Android itself hides sign-in codes from apps
-like this one.
+### 2. Put the Car Thing into USB mode
 
-The app is not an internet connection for the Car Thing. It answers a fixed list of questions, such as
-"this album" or "the weather here" ([the list](docs/PLAN.md#the-link)), and makes those requests itself.
+The top edge has five buttons. The four large ones are presets 1 to 4, counted from the left.
 
-### Linking Spotify, if you want its library
+1. Unplug the Car Thing.
+2. Hold **preset buttons 1 and 4**.
+3. While you hold both, plug it into the computer. Use a port on the computer itself, not a hub.
+4. Let go after a few seconds.
 
-The player needs no link: it uses what the Spotify app shows Android. Spotify keeps the rest, which is
-your playlists and their songs, albums, search and "play on", behind its official sign-in. That needs an
-app ID, and a personal app may have five users at most, so no shared ID can ship here. You make one once.
-Spotify asks that the app's owner has Premium.
+**The screen stays black. That is right.** If Spotify's logo comes up, unplug it and try again.
 
-1. Open [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard) and create an app.
-2. Tick **Web API** and add this redirect URI exactly: `https://amurikurthy.github.io/ThingRevived/`
-3. Copy its Client ID into the phone app. The client secret is not needed, so leave it where it is.
+### 3. Flash the ZIP with Terbium
 
-Then press **Link Spotify** and tap Agree on Spotify's own page. The return page only passes the answer
-back to the app on the same phone. It works with anyone's ID, stores nothing and holds none
-([source](docs/index.html)). Spotify ends sign-ins after six months, and the app then asks again.
+[**Terbium**](https://terbium.app) is a free website that writes software to the Car Thing from the browser. Open
+**[terbium.app](https://terbium.app)** in Chrome or Edge.
 
-## Flashing
+1. Press **Begin**, then **It's plugged in**.
+2. Press **Connect device**. In the browser's window, pick **GX-CHIP** and connect.
+3. Terbium asks a second time, because the device comes back under a new name. Press **Select device** and pick
+   **Superbird**.
+4. Under **Choose your firmware**, take the last choice, **Local archive**, and choose the ZIP from step 1. Press
+   **Continue**.
+5. Press **Flash firmware**. Leave the cable in and the tab open until it says **Flash complete**.
+6. Unplug the Car Thing and give it power again, this time **without holding anything**.
 
-**Read this first.** The first flash replaces everything on the Car Thing. From ThingRevived 0.1 or 0.2 it
-needs only step 3, and keeps your phone and settings. From 0.3 on, new versions come through the phone app
-and nothing is flashed.
+After a moment it shows **Connect your phone**:
 
-### 1. Make a backup of what is on it now
+<img src="docs/screens/pair.png" width="480" alt="The first screen: Connect your phone, with three steps">
 
-Terbium writes but does not make backups, so this step uses
-[superbird-tool](https://github.com/thinglabsoss/superbird-tool), run from its folder on a computer
-that has Python. Its page covers the USB driver that Windows needs.
+*The device isn't in the list?* Press **Don't see your device?** in Terbium. Windows and Linux need a one-time setup that
+it gives you there. A Mac needs none.
 
-1. Hold preset buttons 1 and 4 while plugging the Car Thing into the computer. The screen stays dark.
-2. Run `python3 superbird_tool.py --burn_mode`, then read the whole device into a folder:
-   `python3 superbird_tool.py --dump_device backup`
-3. Keep that folder somewhere safe. It holds your own device's data and cannot be made again later.
+### 4. Install the app on your phone
 
-### 2. Know the way back
+1. On the phone, open the `.apk` that you downloaded.
+2. Android asks whether your browser or file app may install apps. Allow it, and go back.
+3. Press **Install**. Play Protect may say that it doesn't know the developer.
 
-- [Terbium](https://terbium.app) offers **Factory Reset to Spotify** in its firmware list. It puts
-  back the original boot loader, partition table and system.
-- Or restore your own backup: `python3 superbird_tool.py --restore_device backup`
+**If Android refuses because the developer isn't verified:** Google is bringing in a rule for apps whose developer isn't
+registered with it, and this one isn't. It reaches the whole world in steps
+[from January 2027](https://developer.android.com/blog/posts/android-developer-verification-2027). You can allow such apps
+yourself, but the first time that takes **24 hours**:
 
-### 3. Flash ThingRevived
+1. Turn on **Developer options**, if you never have. [Google's own steps](https://support.google.com/android/answer/17588095)
+   say how.
+2. Open **Settings, System, Developer options**, turn on **Allow apps from unverified developers**, and follow what it says.
+3. A day later, confirm it, open the `.apk` again and press **Install anyway**.
 
-1. Unplug the Car Thing. Hold buttons 1 and 4 and plug it in again.
-2. In Terbium (Chrome or Edge), connect it, choose the ThingRevived ZIP as your own file and start.
-   Use a port on the computer itself, not a hub, and leave the cable alone until it says it is done.
-3. Unplug it, plug it into power without holding anything, and follow the screen.
+Installing from a computer with
+`adb install` [stays as it was](https://developer.android.com/developer-verification/guides).
 
-**What could leave it unable to start:** the second and third steps in the ZIP write the boot loader
-to both boot partitions. If the cable is pulled there, the screen may stay dark. Buttons 1 and 4
-should still bring up the USB mode, because that mode is built into the chip, and then you can flash
-again or go back to stock. The projects this builds on describe it that way.
+### 5. Connect the two
 
-### Later versions
+Have the Car Thing on and near the phone.
 
-1. The app looks every few hours whether [the releases](https://github.com/amurikurthy/ThingRevived/releases)
-   have a newer one. It says so and gets it, and Android asks before it installs. The APK from that page,
-   opened on the phone, does the same.
-2. The app then says that it brings a newer Car Thing. Press **Update the Car Thing**, or **Install** in
-   the Car Thing's Settings.
+1. Open **ThingRevived** on the phone and press **Connect the Car Thing**.
+2. Allow what Android asks, and pick **ThingRevived** from the list.
+3. Both screens show a number. If it is the same, accept it on the phone and press **Codes match** on the Car Thing.
+4. In the app, under **Permissions**, press **Fix** beside whatever isn't **On**.
+5. For **Notification access**, Android may first say *restricted setting*, because the app isn't from a store. Close that
+   message, press **Open App info**, tap the three dots at the top, choose **Allow restricted settings**, go back, and press
+   **Fix** once more.
 
-The update goes over Bluetooth while the music plays. It is signed, and a Car Thing takes only updates
-signed with this project's key. It is put into a second copy of the system, and every file is checked
-before the Car Thing restarts into it. If the new version doesn't get its screen and Bluetooth going, the
-one before comes back by itself and says so.
-
-For repairs, hold **ThingRevived** at the end of Settings for two seconds. That shows a login over USB
-([docs/USB.md](docs/USB.md)), **Flashing mode**, which restarts into the USB mode with no buttons, and
-numbers on how the screen is drawn.
-
-## Building
-
-Linux on x86-64, about 15 GB of space, root for the last two steps. Every outside source is pinned in
-[`os/scripts/versions.sh`](os/scripts/versions.sh).
-
-```
-sudo apt install build-essential bc bison flex libssl-dev libgnutls28-dev device-tree-compiler \
-  gcc-aarch64-linux-gnu golang-go debootstrap qemu-user-static rsync mtools dosfstools gdisk \
-  u-boot-tools python3-pil libfontconfig1-dev
-sudo dpkg --add-architecture arm64   # and install for arm64: libinput-dev libudev-dev libgbm-dev
-                                     # libxkbcommon-dev libfontconfig1-dev libdrm-dev libegl-dev
-rustup target add aarch64-unknown-linux-gnu
-sudo -E os/scripts/build.sh          # or run 20 to 60 one at a time
-```
-
-The ZIP lands in `out/`. The phone app needs only Java 17 and three small tools, and no Android Studio:
-
-```
-sudo apt install openjdk-21-jdk-headless aapt zipalign apksigner
-phone/build.sh                       # makes build/phone/ThingRevived-….apk
-```
-
-It is signed with a key made on your computer the first time. Keep `build/phone/key`: Android only
-updates an app over one with the same key.
-
-An update for Car Things comes from the same system, packed for the app. It has to be signed with the secret
-half of `os/update-key.pub`. For a project of your own, make a key and put its public half there first:
-
-```
-openssl genpkey -algorithm ed25519 -out update.pem
-openssl pkey -in update.pem -pubout -outform DER | tail -c 32 | od -An -v -tx1 | tr -d ' \n' > os/update-key.pub
-UPDATE_KEY=update.pem BASES=os/update-base.list.gz sudo -E os/scripts/60-image.sh   # out/update
-CAR=out/update phone/build.sh                                                     # an app that brings it
-```
-
-`BASES` are the lists that this step wrote for earlier versions. Files they all have are left out, which
-keeps an update small. Raise the version first, with `tools/version.py`.
-
-### Releases
-
-GitHub makes them from the sources, and nothing is uploaded by hand. When a pull request is merged into `main`,
-[release.yml](.github/workflows/release.yml) builds Linux, the boot loader, Ubuntu's part and both apps, signs the update
-and the APK, flashes the ZIP onto a pretend Car Thing and starts it, puts the update onto an older system, and leaves a
-draft on the releases page. Publishing the draft is a person's last look. **Actions, release, Run workflow** does the
-same without a pull request.
-
-- **The number** is the one in `app/Cargo.toml` if that is later than every release and draft, and else one more than the
-  last, so 0.3.6 is followed by 0.3.7. For another step, run `tools/version.py 0.4.0` in the pull request
-- **What is new** comes from the part for that version in [docs/CHANGES.md](docs/CHANGES.md), or else from the titles of the pull
-  requests
-- **Who can**: everyone with the right to merge into this repository or to start its workflows. The two keys are secrets of
-  the environment **release**, `UPDATE_KEY` and `APK_KEY`, which only `main` can use. A pull request gets its checks
-  without them, and changes to the build are tried with throwaway keys ([system.yml](.github/workflows/system.yml))
-
-Merging is what lets code run beside the keys, so read a pull request to the end first, most of all in `.github`, `os`,
-`tools` and `phone/build.sh`. A fork needs keys of its own, and its own `os/update-key.pub` and `phone/release.crt`.
-
-Ubuntu's packages come from its archive as it was at the moment that `os/scripts/versions.sh` names. A later moment
-brings its fixes, and makes the update for the phone app that much bigger.
-
-## Testing
-
-```
-cd app && cargo test                             # protocol, parsing, timing and settings
-cargo build --features shots && ../tests/app.sh  # every screen, through the phone app's code, against stand-ins
-BENCH=1 tests/app.sh                             # what each screen asks of the processor and the graphics chip
-phone/test.sh                                    # the phone app itself on Android 16's code
-tests/terbium/check.sh out/ThingRevived-*.zip    # Terbium's own code opens and "flashes" the ZIP
-tests/emulator.py FLASHED.img OUT_DIR            # starts the flashed image in QEMU
-tests/phone/run.sh …                             # the same image, paired with a pretend phone that has the app
-```
-
-`tests/mock.py` stands in for Spotify, the lyrics, cover and weather services, with invented music.
-`tests/app.sh` saves every screen to `out/shots`.
-
-## How it is put together
-
-| Folder | What is in it |
+| Step 1 | Step 4 |
 |---|---|
-| `app/ui` | Every screen, in Slint |
-| `app/src/app.rs` | State and behaviour. Runs on the drawing thread and never waits |
-| `app/src/kms.rs`, `pace.rs`, `touch.rs` | Drawing to the panel, when to draw, and fingers |
-| `app/src/link.rs`, `app/src/bt` | The link to the phone app, pairing, song details (AVRCP) and remote keys (HID) |
-| `app/src/{art,lyrics,weather}.rs` | Covers, LRCLIB lyrics, Open-Meteo |
-| `app/src/update.rs`, `tools/update.py` | Taking an update in, and making one |
-| `phone/core` | The half of the link that asks Spotify and the others. Plain Java, so tests run it without a phone |
-| `phone/app` | The Android app around it: connection, permissions, player, calls and notifications |
-| `os/kernel` | Linux 7.0.2 patches, device tree and options |
-| `os/rootfs` | Files laid over a cut-down Ubuntu 24.04 |
-| `os/scripts` | The build, one step per file |
-| `tools` | Packing, updates, and the check that keeps IDs out of git |
-| `docs` | The sign-in return page |
+| <img src="docs/screens/phone-connect.png" width="380" alt="The phone app at its first start, with the button Connect the Car Thing"> | <img src="docs/screens/phone-permissions.png" width="380" alt="The list of permissions in the phone app, each with a Fix button"> |
 
-### Speed
+### 6. Check that it works
 
-There is no browser and no desktop underneath. The app draws straight to the panel through the
-open-source driver for the Mali-G31 (Panfrost, OpenGL ES, page flips timed to the screen).
+Play a song on the phone. Within a few seconds the Car Thing shows it, with its cover. Press the button with the lines and
+the note for lyrics, and turn the knob for the volume.
 
-The panel shows 60 pictures a second. That is its one fixed mode, set by the clock its controller is given,
-so more can be drawn but not shown. While something moves, the app always draws 120: two for each one the
-panel shows, the second with newer knob and touch input, and the panel gets the newest that is finished.
-That is for a quicker feel. There is no switch for it. A second drawing is left out only when the first
-took so long that there is no time for it, for that one refresh.
+That's all. From now on, give the Car Thing power near the phone and it connects by itself.
 
-- The panel is mounted sideways. The app draws upright and turns the finished picture once, because
-  the drawing library works out every letter from its outline again when it draws at an angle
-- What slides is drawn once and then moved: pages, the player, the lyrics, the keyboard and quick settings
-- Network, picture decoding and storage never run on the drawing thread
-- Presses change the screen first and are sent second
-- Covers arrive at the exact size they are drawn, with corners already cut, so each is one plain
-  textured rectangle, and each is copied to the graphics chip once
-- Shelves and lists only have the parts that are on screen, and use them again as they move
-- On Home a finger is held back until it is clear whether it means the shelf or the page, and only that one
-  hears of it. A finger that went anywhere is never a press
-- When several new cards come into view at once, only as many are drawn as there is time for, and the others
-  in the next pictures
-- The processor and the graphics chip stay at full speed, so the first movement does not wait for them
-- Hidden pages are not drawn; the seek bar redraws only when it moves a whole pixel
+- **Pop-ups:** at first only your text messages do. Choose more under **On the Car Thing** in the app.
+- **Weather:** pick your town on the Weather page.
+- **Your playlists, search and "play on"** need one more step, below.
 
-`echo all > /run/thingrevived/tour` over the [USB login](docs/USB.md) goes through every screen by itself and
-writes down how each was drawn. The aims are below.
+## Your Spotify library
 
-| Aim | Value |
+The player, covers, lyrics and controls work without this. For your playlists, albums, liked songs, search and choosing
+which device plays, Spotify wants a sign-in through an app ID. A personal app ID may have
+[five users at most](https://developer.spotify.com/blog/2026-02-06-update-on-developer-access-and-platform-security), so
+there can't be one for everybody. You make your own once, for free. Spotify asks that its owner has Premium.
+
+1. In the phone app, press **Open Spotify's developer page**, sign in, and create an app. Any name will do.
+2. Tick **Web API**. Under **Redirect URIs**, add `https://amurikurthy.github.io/ThingRevived/` (the app copies it for you),
+   press **Add**, then **Save**.
+3. Copy the app's **Client ID** into the phone app. It never needs the client secret.
+4. Press **Link Spotify**, and **Agree** on Spotify's page.
+
+Spotify ends such sign-ins [after six months](https://developer.spotify.com/blog/2026-06-18-refresh-token-expiration). The app
+then asks you to approve it again.
+
+## Updating
+
+Nothing is flashed again.
+
+1. The app tells you when a new version is out. Press **Update this app**. Or open the new `.apk` from
+   [the releases](https://github.com/amurikurthy/ThingRevived/releases/latest) on the phone.
+2. Press **Update the Car Thing**, and keep it plugged in and near the phone.
+
+It goes over Bluetooth while the music plays. The Car Thing takes only updates that carry this project's signature, puts them
+into a second copy of its system, and checks every file before it restarts. If the new version doesn't start, the one before
+comes back by itself.
+
+From ThingRevived 0.1 or 0.2, flash the ZIP once, as above. Your pairing and settings stay.
+
+## Going back to Spotify's software
+
+[Terbium](https://terbium.app) can put it back: do steps 2 and 3 again, and choose **Factory Reset to Spotify** in the
+list instead of the ZIP.
+
+If you want back exactly what is on your Car Thing today, make a copy of it **before** the first flash. Terbium can't do that,
+[superbird-tool](https://github.com/thinglabsoss/superbird-tool) can. [How to](docs/INSTALL.md#a-copy-of-what-is-on-it-now)
+
+## Privacy
+
+- **There is no account, no server and no tracking.** The phone asks Spotify, the lyrics service
+  [LRCLIB](https://lrclib.net), [Open-Meteo](https://open-meteo.com) for weather, MusicBrainz for some covers and GitHub for new versions, and
+  hands over the answers.
+- **What your notifications say** goes to the Car Thing and nowhere else. It is never saved or logged.
+- **The app never asks for** your location, contacts, messages, call list or files.
+- **The Car Thing has no internet connection** of its own. It can only ask the phone the questions on
+  [a fixed list](docs/PLAN.md#the-link).
+
+[What each permission is for](docs/INSTALL.md#permissions)
+
+## What it can't do
+
+- **Play sound.** The Car Thing has no speaker. The music stays on your phone, car or speakers.
+- **Work fully with an iPhone.** It can pair as a simple remote: the song, play, pause and skip.
+- **List the songs of playlists that Spotify makes**, such as Discover Weekly. Spotify hides them from apps. Playing and
+  shuffling them works. Its own song radio and an artist's top songs are closed too.
+- **Follow every jump on another device.** When a song plays somewhere else, a pause or a jump made there can go unnoticed
+  until the next song.
+- **Be controlled by voice.** Spotify's rules for apps don't allow it.
+
+## Help and more
+
+| | |
 |---|---|
-| Animations | 60 frames per second, under 1 in 100 late |
-| Knob or touch to picture | under 50 ms |
-| Power to first screen | under 12 s |
-| App memory | under 120 MB |
+| [Help with installing](docs/INSTALL.md) | When a step goes differently, permissions, and a backup |
+| [What changed](docs/CHANGES.md) | Version by version |
+| [What was tested](docs/TESTED.md) | And what wasn't, with the measurements |
+| [Building and releases](docs/BUILDING.md) | From source to a signed release, and how it is put together |
+| [How the link works](docs/PLAN.md) | Between the phone and the Car Thing |
+| [Working over USB](docs/USB.md) | A login on the Car Thing, for developers |
 
-## What is tested
-
-See [docs/TESTED.md](docs/TESTED.md).
-
-## Limits worth knowing
-
-- **Lyrics follow the phone.** Spotify's rules do not let its data be combined with another lyrics
-  service, so lyrics are looked up only from the song details the phone's own player gives. That also works
-  while the song plays on another device, if Spotify on the phone names it. If it is asleep, it is woken, and
-  the lyrics page says so if that doesn't help. The phone may not say how far such a song is, so the time runs
-  from the last place that it gave. A pause or a jump on the other device can go unnoticed until the next
-  song, one on the Car Thing doesn't.
-- **The phone app is for Android.** An iPhone can only pair as a remote: song, play, pause and skip.
-- **Sound never plays through the Car Thing.** It has no speaker.
-- **Playlists made by Spotify**, such as Discover Weekly or an artist's radio, don't show apps their
-  songs, not even with a link. Play and Shuffle work, and the page then lists what is playing, what comes
-  next and what it has heard from that playlist before. All others show their songs, also those that
-  someone else made.
-- **Spotify's song radio isn't open to apps**, and neither are its recommendations or an artist's top songs.
-  Artist pages show songs from Spotify's search, then albums. "Songs like" mixes songs by the song's artists,
-  by those they record with, and what stands beside them in your own playlists, then lists playlists about the
-  artist.
-- **No typing by voice.** Spotify's rules for developers do not allow controlling it by voice, and that
-  covers a spoken search.
-- **Play, skip and volume go out as a Bluetooth remote** when Spotify is not linked.
-
-## Keeping IDs out
-
-`tools/check_ids.py` stops a commit, a push, the build and CI if a Spotify ID or token is in any
-tracked file. Turn the hooks on once per clone with `git config core.hooksPath .githooks`. `--zip FILE` looks
-through a ZIP or an APK before it is published.
+Found a problem? [Open an issue](https://github.com/amurikurthy/ThingRevived/issues). **Look at the report** at the end of the
+phone app helps, and has no song names, sign-ins or messages in it.
 
 ## Licence
 
-GPL-3.0 for this project's own work, built on work by others; see [NOTICE.md](NOTICE.md). The flashable ZIP also
-holds firmware that belongs to Amlogic, Spotify and Broadcom, and this licence doesn't cover it. It isn't in this
-repository; the build fetches it.
+This project's own work is [GPL-3.0](LICENSE), and it builds on work by others: [credits and sources](NOTICE.md). The
+flashable ZIP also holds firmware that belongs to Amlogic, Spotify and Broadcom, which this licence doesn't cover.
 
-Not made, approved or supported by
-Spotify.
+Not made, approved or supported by Spotify.

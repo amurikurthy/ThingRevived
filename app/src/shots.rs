@@ -133,7 +133,7 @@ fn waiting(n: usize) {
     let now = jiff::Timestamp::now().as_millisecond();
     let some = [("org.messages", "Messages", "Mara Okoye", "Running ten minutes late, save me a seat by the window"), ("org.mail", "Mail", "Lakeside Pavilion", "Your tickets for Saturday. Doors open at seven, and the band is on at eight"), ("org.calendar", "Calendar", "Dentist", "Tomorrow at 9:30"), ("org.news", "Morning Paper", "Snow until Sunday", "Up to six inches along the lake")];
     let l: Vec<serde_json::Value> = (0..n).map(|i| { let (from, app, title, text) = some[i % 4]; let long = "I am on the way now, but the road along the lake is closed and everybody goes around through the town. ".repeat(6);
-        serde_json::json!({ "key": format!("k{i}"), "from": from, "app": app, "title": if i == 0 { "Mara Okoye".to_string() } else { format!("{title} {i}") }, "text": if i == 0 { long } else { text.to_string() }, "at": now - [20_000, 300_000, 7_200_000, 90_000_000, 400_000_000][i % 5] }) }).collect();
+        serde_json::json!({ "key": format!("k{i}"), "from": from, "app": app, "title": if i == 0 { "Mara Okoye".to_string() } else if i < some.len() { title.to_string() } else { format!("{title} {i}") }, "text": if i == 0 { long } else { text.to_string() }, "at": now - [20_000, 300_000, 7_200_000, 90_000_000, 400_000_000][i % 5] }) }).collect();
     phone(serde_json::json!({ "set": { "notes": l } }));
     phone(serde_json::json!({ "news": "notes", "count": n }));
 }
@@ -689,6 +689,7 @@ pub fn run() {
         r.check("the bell says that something waits", |a| a.get_notice_count() == 14 && a.get_notices().row_count() == 0);
         r.a().invoke_go(Page::Notes);
         r.check("the page has every one, with its app's picture", |a| a.get_notices().row_count() == 14 && a.get_notices().iter().all(|n| n.has_icon));
+        r.run(2500); // the volume goes first
         r.shot("notes");
         for _ in 0..3 { r.input(Input::Knob(1)); }
         r.check("the knob goes through them", |a| a.get_notice_sel() >= 2 && a.get_knob_mode());
