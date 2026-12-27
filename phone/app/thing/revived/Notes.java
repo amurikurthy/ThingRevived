@@ -111,19 +111,24 @@ public final class Notes extends NotificationListenerService {
             MediaMetadata m = c.getMetadata();
             if (title(c).isEmpty()) continue;
             long length = Math.max(0, m.getLong(MediaMetadata.METADATA_KEY_DURATION));
-            times.computeIfAbsent(c.getPackageName(), k -> new Elsewhere()).says(title(c) + "\n" + m.getString(MediaMetadata.METADATA_KEY_ARTIST) + "\n" + length, away(c), plays(c), at(c), length, t);
+            times.computeIfAbsent(c.getPackageName(), k -> new Elsewhere()).says(title(c) + "\n" + m.getString(MediaMetadata.METADATA_KEY_ARTIST) + "\n" + length, away(c), plays(c), at(c), c.getPlaybackState() == null ? 0 : c.getPlaybackState().getLastPositionUpdateTime(), length, t, c.getPackageName().equals(Hub.SPOTIFY) && Hub.of(this).questions.spotify.linked());
         }
     }
+    /** Whether it is on another device, by what it says or by how it behaves. */
+    private boolean elsewhere(MediaController c) { Elsewhere e = times.get(c.getPackageName()); return away(c) || (e != null && e.elsewhere()); }
     private boolean runs(MediaController c) { Elsewhere e = times.get(c.getPackageName()); return e == null ? plays(c) : e.on(SystemClock.elapsedRealtime()); }
     /** The one that plays, or else the one that did last. */
     private MediaController current() {
         for (MediaController c : players) if (plays(c) && !title(c).isEmpty()) return c;
         for (MediaController c : players) if (runs(c) && !title(c).isEmpty()) return c;
+        for (MediaController c : players) if (elsewhere(c) && !title(c).isEmpty()) return c;
+        for (MediaController c : players) if (c.getPackageName().equals(Hub.SPOTIFY) && !title(c).isEmpty()) return c;
         for (MediaController c : players) if (!title(c).isEmpty()) return c;
         return null;
     }
     private void tellPlayer() {
         listen();
+        note();
         MediaController c = current();
         main.removeCallbacks(tell);
         try {
@@ -135,9 +140,9 @@ public final class Notes extends NotificationListenerService {
                 long at = times.get(c.getPackageName()).at(SystemClock.elapsedRealtime()), length = Math.max(0, m.getLong(MediaMetadata.METADATA_KEY_DURATION));
                 boolean on = runs(c);
                 // if no other song comes, it has ended
-                if (on && away(c) && length > 0) main.postDelayed(tell, length - at + Elsewhere.OVER + 100);
+                if (on && !plays(c) && length > 0) main.postDelayed(tell, length - at + Elsewhere.OVER + 100);
                 o.put("app", name(c.getPackageName())).put("title", title(c)).put("artist", artist == null ? "" : artist).put("album", album == null ? "" : album)
-                    .put("length", length).put("on", on).put("away", away(c)).put("seek", s != null && (s.getActions() & PlaybackState.ACTION_SEEK_TO) != 0);
+                    .put("length", length).put("on", on).put("away", elsewhere(c)).put("seek", s != null && (s.getActions() & PlaybackState.ACTION_SEEK_TO) != 0);
                 if (s != null) for (PlaybackState.CustomAction x : s.getCustomActions()) extra(o, x.getAction());
                 List<MediaSession.QueueItem> next = c.getQueue();
                 o.put("queue", next != null && !next.isEmpty());
@@ -201,6 +206,22 @@ public final class Notes extends NotificationListenerService {
             }
         } catch (JSONException e) { throw new AssertionError(e); }
         return out;
+    }
+    /** Whether it says anything of the song that is on now, here or on another device. */
+    boolean follows(String app) { return players.stream().anyMatch(c -> c.getPackageName().equals(app) && !title(c).isEmpty() && (plays(c) || elsewhere(c))); }
+    private final List<String> songs = new ArrayList<>();
+    /** For the report: how every player stands, with a number in place of the song. */
+    private void note() {
+        StringBuilder b = new StringBuilder("players:");
+        for (MediaController c : players) {
+            PlaybackState s = c.getPlaybackState(); MediaMetadata m = c.getMetadata();
+            String t = title(c);
+            if (!t.isEmpty() && !songs.contains(t)) songs.add(t);
+            b.append(' ').append(c.getPackageName()).append(t.isEmpty() ? " no song" : " song " + (songs.indexOf(t) + 1)).append(away(c) ? " elsewhere" : elsewhere(c) ? " here, but it seems elsewhere" : " here").append(" state ").append(s == null ? "none" : String.valueOf(s.getState()));
+            if (s != null) b.append(" at ").append(s.getPosition() / 1000).append(s.getLastPositionUpdateTime() > 0 ? " s, set " + (SystemClock.elapsedRealtime() - s.getLastPositionUpdateTime()) / 1000 + " s ago" : " s");
+            if (m != null) b.append(", length ").append(m.getLong(MediaMetadata.METADATA_KEY_DURATION) / 1000).append(runs(c) ? ", runs;" : ", stands;"); else b.append(';');
+        }
+        Hub.of(this).diary.add(players.isEmpty() ? "players: none" : b.toString());
     }
     boolean has(String app) { return players.stream().anyMatch(c -> c.getPackageName().equals(app) && !title(c).isEmpty()); }
     Bitmap cover(String title) {

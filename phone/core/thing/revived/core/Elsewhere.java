@@ -13,35 +13,50 @@ public final class Elsewhere {
     /** The next song takes a moment to come up. */
     public static final long OVER = 5_000;
     private String song;
-    private boolean on, here;
-    private long at, since, length, said = -1, stopped = -MOVE - 1;
+    private boolean on, here, moved;
+    private long at, since, length, said = -1, saidAt, stopped = -MOVE - 1;
     /** Since when the player itself says that it plays elsewhere, or -1. */
     private long honest = -1;
 
-    /** What the player says. `away` is whether it plays on another device. All times are in milliseconds. */
-    public void says(String now, boolean away, boolean plays, long ms, long whole, long time) {
+    /**
+     * What the player says. `away` is whether it says that it plays on another device, and `stamp` when it set
+     * `ms`. `guess`: take it to play elsewhere if that is what it looks like, though it says that it is paused.
+     * All times are in milliseconds.
+     */
+    public void says(String now, boolean away, boolean plays, long ms, long stamp, long whole, long time, boolean guess) {
         boolean other = !now.equals(song), first = song == null;
-        long old = at(time);
-        boolean ran = on(time);
+        long old = at(time), set = stamp > 0 && stamp <= time ? stamp : time;
+        boolean ran = on(time), wasHere = here;
         length = whole;
+        // songs that change, or a place that moves on with the clock, while it says that it is paused here:
+        // then it plays, and not here
+        if (plays) moved = false;
+        else if (guess && !away && !first && (other || (ms - said > 1500 && Math.abs((ms - said) - (set - saidAt)) < 3000))) moved = true;
+        here = !away && !moved;
         // one that has said so for a while means it when it says that it is paused
         boolean trust = honest >= 0 && time - honest > MOVE;
         if (!(away && plays)) honest = -1; else if (honest < 0) honest = time;
-        if (plays || !away) {
+        // where it is by now, if it has gone on since the player said so
+        long going = ms + (time - set);
+        if (whole > 0 && going >= whole) going = ms < whole ? ms : 0;
+        if (plays || here) {
             // here it is always right
             if (!plays && ran && !other) stopped = time; else if (plays || other) stopped = time - MOVE - 1;
             set(plays, ms, time);
-        } else if (first || (trust && !other)) set(false, ms, time);
+        } else if (trust && !other) set(false, ms, time);
+        else if (first) set(guess, guess ? going : ms, time);
         // the place that stands still may be left over from the song before
-        else if (other) set(true, ms == said || ms >= whole ? 0 : ms, time);
-        else if (here && (ran || time - stopped <= MOVE)) set(true, old, time);
-        else if (ms != said) set(ran, ms, time);
-        here = !away; song = now; said = ms;
+        else if (other) set(true, ms == said ? 0 : going, time);
+        else if (wasHere && (ran || time - stopped <= MOVE)) set(true, old, time);
+        else if (ms != said) set(ran || moved, moved ? going : ms, time);
+        song = now;
+        if (ms != said || other) { said = ms; saidAt = set; }
     }
     /** What was pressed on the Car Thing, for a song that is elsewhere. */
     public void pressed(boolean plays, long ms, long time) { if (!here) set(plays, ms, time); }
     private void set(boolean plays, long ms, long time) { on = plays; at = ms; since = time; }
 
+    public boolean elsewhere() { return song != null && !here; }
     public boolean on(long time) { return on && (here || length <= 0 || at + time - since < length + OVER); }
     public long at(long time) { long t = at + (on ? time - since : 0); return length > 0 ? Math.min(t, length) : t; }
 }

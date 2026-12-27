@@ -76,7 +76,7 @@ public final class LinkService extends Service {
                     Log.i(TAG, "connected");
                     talk(h, s);
                 } catch (IOException | RuntimeException e) { Log.i(TAG, "link: " + e.getClass().getSimpleName()); }
-                if (h.link != null) { h.link = null; asked = System.currentTimeMillis(); say("Looking for your Car Thing"); h.changed(); }
+                if (h.link != null) { h.link = null; h.diary.add("connection lost"); asked = System.currentTimeMillis(); say("Looking for your Car Thing"); h.changed(); }
             }
             if (System.currentTimeMillis() - asked > PATIENCE) break;
             // a fresh sign of the Car Thing cuts the wait short
@@ -90,11 +90,16 @@ public final class LinkService extends Service {
 
     private void talk(Hub h, BluetoothSocket s) throws IOException {
         Link l = new Link(s.getInputStream(), s.getOutputStream(), new Link.Side() {
-            @Override public Link.Message ask(String what, JSONObject with) { return h.questions.ask(what, with); }
+            @Override public Link.Message ask(String what, JSONObject with) {
+                Link.Message m = h.questions.ask(what, with);
+                if (what.startsWith("lyrics.")) h.diary.add(what + ": " + (m.head().has("error") ? m.head().optString("error") : "answered"));
+                return m;
+            }
             @Override public void news(JSONObject n) { LinkService.this.news(h, n); }
         });
         h.link = l;
         say("Connected to your Car Thing");
+        h.diary.add("connected");
         h.changed();
         l.run();
     }
@@ -116,7 +121,8 @@ public final class LinkService extends Service {
             case "unlink": h.questions.spotify.unlink(); break;
             case "player": { Notes p = Notes.now; if (p != null) p.player(n); break; }
             // Spotify plays on another device, and this phone says nothing of it
-            case "silent": h.getSpotifyReady(true); break;
+            case "silent": h.diary.add("the Car Thing knows of a song on " + n.optString("on", "another device") + " that this phone does not name"); h.getSpotifyReady(true); break;
+            case "diary": h.diary.add("Car Thing: " + n.optString("text")); break;
             case "link": if (!h.questions.spotify.linked()) invite(); break;
             default: break;
         }

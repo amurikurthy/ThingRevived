@@ -274,9 +274,10 @@ See [docs/TESTED.md](docs/TESTED.md).
 
 - **Lyrics follow the phone.** Spotify's rules do not let its data be combined with another lyrics
   service, so lyrics are looked up only from the song details the phone's own player gives. That also works
-  while the song plays on another device, if Spotify on the phone names it. If it is asleep, it is woken. The
-  phone doesn't say how far such a song is, so the time runs from when it came up or moved there. A pause or a jump on
-  the other device goes unnoticed until the next song, one on the Car Thing doesn't.
+  while the song plays on another device, if Spotify on the phone names it. If it is asleep, it is woken, and
+  the lyrics page says so if that doesn't help. The phone may not say how far such a song is, so the time runs
+  from the last place that it gave. A pause or a jump on the other device can go unnoticed until the next
+  song, one on the Car Thing doesn't.
 - **The phone app is for Android.** An iPhone can only pair as a remote: song, play, pause and skip.
 - **Sound never plays through the Car Thing.** It has no speaker.
 - **Playlists made by Spotify**, such as Discover Weekly or an artist's radio, don't show apps their

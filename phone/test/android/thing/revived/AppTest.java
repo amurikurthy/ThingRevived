@@ -305,6 +305,21 @@ public class AppTest {
         Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(20));
         state.accept(2, 110000); t = after(changed);
         assertTrue(t, t.contains("\"on\":false") && t.contains("\"at\":110000"));
+        // with Spotify linked it is known that the Car Thing shows what plays anywhere, so a song that is
+        // already on elsewhere is taken to play, from where it was when Spotify set the place
+        hub().keep("client_id", "ab".repeat(16)); hub().keep("refresh", "x");
+        Notes d = Robolectric.buildService(Notes.class).create().get(); Notes.now = d; song.accept("Slow Tide", 187); state.accept(2, 30000);
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(4));
+        t = after(d::onListenerConnected);
+        assertTrue(t, t.contains("Slow Tide") && t.contains("\"on\":true") && t.contains("\"at\":340"));
+        // the same if it says "paused, on this phone", once the song changes
+        f.setPlaybackInfo(info.apply(1)); state.accept(3, 50000); after(changed); state.accept(2, 51000); t = after(changed);
+        assertTrue(t, t.contains("\"on\":false") && t.contains("\"away\":false"));
+        song.accept("Night Bus", 187); t = after(() -> f.executeOnMetadataChanged(m.getMetadata()));
+        assertTrue(t, t.contains("Night Bus") && t.contains("\"on\":true") && t.contains("\"away\":true"));
+        String r = hub().report();
+        assertTrue(r, r.contains("com.spotify.music song 1") && r.contains("seems elsewhere") && r.contains("Notification access on"));
+        for (String no : new String[] { "Night Bus", "Glasshouse", "Slow Tide", "Rook" }) assertFalse(r, r.contains(no));
     }
     @Test public void pictures() throws Exception {
         Bitmap b = Bitmap.createBitmap(1200, 900, Bitmap.Config.ARGB_8888); b.eraseColor(0xFFCC3322);

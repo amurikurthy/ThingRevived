@@ -91,6 +91,9 @@ public final class MainActivity extends Activity {
         spotify(look.card(page, hub.questions.spotify.linked() ? "Spotify" : "Spotify library, if you want it"));
         permissions(look.card(page, "Permissions"));
         popUps(look.card(page, "On the Car Thing"));
+        LinearLayout c = look.card(page, "Something not right?");
+        look.text(c, "A report says what the players on this phone did lately and what the Car Thing asked for. Song names, sign-ins and notification texts are not in it. You see it first and choose where it goes.", 15, Look.DIM);
+        look.button(c, "Look at the report", false, this::report);
         String car = hub.keep("car_version");
         look.text(page, "App " + hub.version() + (car == null ? "" : ", Car Thing " + car) + ". What your notifications say goes to the Car Thing and nowhere else, and is never saved.", 13, Look.DIM);
     }
@@ -182,6 +185,12 @@ public final class MainActivity extends Activity {
         look.toggle(c, "Show what messages say", "Off, a pop-up and the notifications page only name the app and who wrote.", !hub.flag("hide_text", false), (v, on) -> hub.set("hide_text", !on));
         int n = hub.apps().size();
         look.button(c, "Choose which apps pop up (" + n + ")", false, () -> startActivity(new Intent(this, AppsActivity.class)));
+    }
+
+    private void report() {
+        String r = hub.report();
+        new AlertDialog.Builder(this).setTitle("Report").setMessage(r).setNegativeButton("Close", null)
+            .setPositiveButton("Share", (d, w) -> startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, r), null))).show();
     }
 
     // ---- permissions ----------------------------------------------------------------------

@@ -46,6 +46,8 @@ Linking Spotify is only for its library: playlists, albums and search. The playe
 - **It doesn't connect at all.** In the app, press **Look for it now**, then **Set it up again**. If that
   doesn't help, choose **Phone, Forget** on the Car Thing, and remove ThingRevived from the phone's
   Bluetooth list too.
-- **No song shows.** Check Notification access.
+- **No song shows, or no lyrics while another device plays.** Check Notification access. **Look at the report**
+  at the end of the phone app says what the players on the phone did lately. It holds no song names, sign-ins
+  or notification texts, and goes nowhere unless you share it.
 - **No pop-ups.** Check that the phone isn't on Do Not Disturb.
 - **Going back.** Flash the ZIP of the earlier version the same way. Its settings start over.

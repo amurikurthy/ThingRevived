@@ -1,6 +1,6 @@
 # What is tested, and what is not
 
-ThingRevived 0.3.4, December 26, 2026. On a real Car Thing so far: 0.2.1, a first test version of 0.3, 0.3.0
+ThingRevived 0.3.5, December 26, 2026. On a real Car Thing so far: 0.2.1, a first test version of 0.3, 0.3.0
 flashed, and 0.3.1 as an update from the phone app.
 
 ## On a real Car Thing, version 0.2.1

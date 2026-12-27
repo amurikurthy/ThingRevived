@@ -37,6 +37,7 @@ import java.util.TimeZone;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+import thing.revived.core.Diary;
 import thing.revived.core.Link;
 import thing.revived.core.Phone;
 import thing.revived.core.Plain;
@@ -193,29 +194,48 @@ public final class Hub extends Application implements Phone {
      * nothing on the phone; the app itself opens only if that brought no player.
      */
     void getSpotifyReady() { getSpotifyReady(false); }
-    /** `behind`: it plays on another device, and what this phone has of it, if anything, is an older song. */
+    /**
+     * `behind`: a song plays on another device, and Spotify on this phone says nothing of it, or is still at an
+     * older one. The Car Thing asks for this again every minute, for as long as that is so.
+     */
     void getSpotifyReady(boolean behind) {
-        if (!flag("wake_spotify", true) || !installed(SPOTIFY) || System.currentTimeMillis() - woken < 10 * 60_000) return;
+        if (!flag("wake_spotify", true) || !installed(SPOTIFY)) { diary.add("Spotify is not to be woken, or not there"); return; }
+        if (System.currentTimeMillis() - woken < (behind ? 45_000 : 10 * 60_000)) return;
         Handler h = new Handler(Looper.getMainLooper());
         h.postDelayed(() -> {
-            Notes n = Notes.now;
-            if (link == null || n == null || n.anythingPlays() || (!behind && n.has(SPOTIFY))) return;
+            if (link == null || awake(behind)) return;
             woken = System.currentTimeMillis();
+            diary.add("waking Spotify's service");
             Runnable let = bindSpotify();
-            h.postDelayed(() -> { Notes x = Notes.now; if (link != null && x != null && !x.has(SPOTIFY) && !x.anythingPlays()) wakeSpotify(true); }, 5000);
+            h.postDelayed(() -> {
+                if (link == null || awake(behind) || System.currentTimeMillis() - opened < 10 * 60_000) return;
+                opened = System.currentTimeMillis();
+                diary.add("opening Spotify");
+                wakeSpotify(true);
+            }, 5000);
             h.postDelayed(let, 60_000);
         }, 1500);
     }
-    private volatile long woken;
+    private boolean awake(boolean behind) { Notes n = Notes.now; return n == null || (behind ? n.follows(SPOTIFY) || n.anythingPlays() : n.has(SPOTIFY) || n.anythingPlays()); }
+    private volatile long woken, opened;
+    /** For the report that someone may send. */
+    final Diary diary = new Diary();
+    String report() {
+        String spotify;
+        try { spotify = getPackageManager().getPackageInfo(SPOTIFY, 0).versionName; } catch (PackageManager.NameNotFoundException e) { spotify = "not there"; }
+        return "ThingRevived report\nApp " + version() + ", Car Thing " + keep("car_version") + ", Android " + android.os.Build.VERSION.RELEASE + ", " + android.os.Build.MODEL + ", Spotify " + spotify
+            + "\nNotification access " + (Notes.now != null ? "on" : "off") + ", Spotify library " + (questions.spotify.linked() ? "linked" : "not linked") + ", get Spotify ready " + (flag("wake_spotify", true) ? "on" : "off") + "\n\n" + diary.all();
+    }
     /** Starts Spotify's own service for media controllers, as a car or a watch does. Gives back how to let go. */
     private Runnable bindSpotify() {
         for (ResolveInfo i : getPackageManager().queryIntentServices(new Intent("android.media.browse.MediaBrowserService").setPackage(SPOTIFY), 0)) {
             MediaBrowser[] b = new MediaBrowser[1];
             b[0] = new MediaBrowser(this, new ComponentName(i.serviceInfo.packageName, i.serviceInfo.name), new MediaBrowser.ConnectionCallback() {
                 // Spotify lets only apps it knows look around in it. Being asked is enough to wake it.
-                @Override public void onConnectionFailed() { Log.i("ThingRevived", "Spotify's service is awake"); }
+                @Override public void onConnectionFailed() { diary.add("Spotify's service answered"); }
+                @Override public void onConnected() { diary.add("Spotify's service let us in"); }
             }, null);
-            try { b[0].connect(); } catch (RuntimeException e) { continue; }
+            try { b[0].connect(); } catch (RuntimeException e) { diary.add("Spotify's service: " + e.getClass().getSimpleName()); continue; }
             return () -> { try { b[0].disconnect(); } catch (RuntimeException e) { /* it was never there */ } };
         }
         return () -> { };
@@ -235,6 +255,6 @@ public final class Hub extends Application implements Phone {
             AudioManager a = getSystemService(AudioManager.class);
             a.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY));
             a.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PLAY));
-        } catch (RuntimeException e) { Log.w("ThingRevived", "waking Spotify: " + e.getClass().getSimpleName()); }
+        } catch (RuntimeException e) { diary.add("waking Spotify: " + e.getClass().getSimpleName()); }
     }
 }

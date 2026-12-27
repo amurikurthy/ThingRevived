@@ -271,15 +271,24 @@ impl State {
         // it may also still be at the song that it played last itself
         let asleep = self.sp.playing && self.side.app && (mine.title.is_empty() || (!self.side.clock.playing && other));
         if !asleep { self.silent = None; return; }
+        let empty = mine.title.is_empty();
         let (since, told) = *self.silent.get_or_insert((Instant::now(), None));
         // a new song may reach the phone a moment later
         if since.elapsed() < Duration::from_secs(4) { return self.later("silent", 4100, Self::wake_phone); }
-        if told.is_some_and(|t| t.elapsed() < Duration::from_secs(60)) { return; }
+        if told.is_none() { self.on(|a| a.set_lyrics_note("Waiting for Spotify on your phone".into())); }
+        if let Some(t) = told.filter(|t| t.elapsed() < Duration::from_secs(60)) {
+            if t.elapsed() > Duration::from_secs(14) && empty { self.on(|a| a.set_lyrics_note("No lyrics, because Spotify on your phone doesn't name this song. Try opening it there.".into())); }
+            return;
+        }
         self.silent = Some((since, Some(Instant::now())));
-        if !mine.title.is_empty() { self.side.player = None; self.side.song = avrcp::Song::default(); self.want_lyrics(); }
-        self.on(|a| a.set_lyrics_note("Waiting for Spotify on your phone".into()));
-        if let Some(l) = link::current() { self.job(move || l.tell(json!({ "news": "silent" }))); }
+        if !empty { self.side.player = None; self.side.song = avrcp::Song::default(); self.want_lyrics(); self.on(|a| a.set_lyrics_note("Waiting for Spotify on your phone".into())); }
+        let on = self.sp.device.as_ref().map(|d| d.kind.clone()).unwrap_or_default();
+        self.tell_phone(json!({ "news": "silent", "on": on }));
+        self.later("silent", 15_000, Self::wake_phone);
     }
+    fn tell_phone(&self, what: Value) { if let Some(l) = link::current() { self.job(move || l.tell(what)); } }
+    /// For the report that the phone app can show. No names in here.
+    fn diary(&self, text: &str) { self.tell_phone(json!({ "news": "diary", "text": text })); }
 
     /// Adds the song to what is known of a playlist that Spotify keeps to itself.
     fn keep_found(&mut self) {
@@ -513,12 +522,14 @@ impl State {
                         let lines: Vec<slint::SharedString> = l.lines.iter().map(|x| x.1.as_str().into()).collect();
                         let synced = l.synced;
                         s.lyrics = Some(l);
+                        s.diary(if synced { "lyrics with times" } else { "lyrics without times" });
                         s.show_lines(lines, synced, 0);
                     }
-                    Ok(None) => { s.lyrics_none = true; s.on(|a| a.set_lyrics_note("No lyrics for this song".into())); }
+                    Ok(None) => { s.lyrics_none = true; s.diary("no lyrics for the song"); s.on(|a| a.set_lyrics_note("No lyrics for this song".into())); }
                     Err(e) => {
                         // asked again after 1, 2 and 4 seconds before saying anything, then every half minute
                         eprintln!("lyrics: {e}");
+                        s.diary("the lyrics service did not answer");
                         s.lyrics_tries += 1;
                         let wait = if s.lyrics_tries < 4 { 1 << (s.lyrics_tries - 1) } else { 30 };
                         s.again.insert("lyrics", Instant::now() + Duration::from_secs(wait));

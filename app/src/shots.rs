@@ -649,6 +649,8 @@ pub fn run() {
         phone(json!({"news": "playing", "title": ""}));
         r.run(4500);
         r.check("the phone is asked to wake Spotify", |_| phone(json!({"set": {}})).contains(r#""news":"silent""#));
+        r.run(16_000);
+        r.check("and the lyrics page says why there are none", |a| a.get_lyrics_note().starts_with("No lyrics, because Spotify"));
         let away = |title: &str, on: bool, at: u32| phone(json!({"news": "playing", "app": "Spotify", "title": title, "artist": "Ada Fenn", "album": "Field Days", "length": 214_000, "on": on, "away": true, "seek": true, "at": at, "cover": 0}));
         away("Paper Lanterns", true, 41_000);
         r.touch("lyrics");
@@ -810,7 +812,7 @@ fn gallery(r: &mut Rig, which: &str) {
         }
         r.a().set_player_open(true); r.run(300);
         set(&|a| { a.set_lyrics_open(true); a.set_line_count(4); a.set_lyrics_synced(true); a.set_line(1); a.set_lines(list(["One short line", "And then a much longer line that has to go over three rows of the screen before it ends", "", "夜に駆ける"].iter().map(|s| (*s).into()).collect())); }); r.run(500); r.shot(&name("lyrics"));
-        set(&|a| { a.set_line_count(0); a.set_lines(list(vec![])); a.set_lyrics_note("The lyrics service isn't answering. Trying again in a moment.".into()); }); r.shot(&name("lyrics-none"));
+        set(&|a| { a.set_line_count(0); a.set_lines(list(vec![])); a.set_lyrics_note("No lyrics, because Spotify on your phone doesn't name this song. Try opening it there.".into()); }); r.shot(&name("lyrics-none"));
         r.a().set_lyrics_open(false); r.run(400);
         r.a().invoke_open_sheet(Sheet::Queue); r.run(1200); r.shot(&name("queue"));
         set(&|a| a.set_queue_count(0)); r.shot(&name("queue-empty")); r.input(Input::Back); r.run(300);
