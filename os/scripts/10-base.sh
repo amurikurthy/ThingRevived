@@ -7,7 +7,8 @@ W=${1:?folder to make}
 MIRROR=${MIRROR:-$UBUNTU_URL}
 CA=${SSL_CERT_FILE:-/etc/ssl/certs/ca-certificates.crt}
 mkdir -p "$W"
-debootstrap --arch=arm64 --variant=minbase --components=main,universe \
+# it would add certificates by itself, because of the https
+debootstrap --arch=arm64 --variant=minbase --components=main,universe --exclude=ca-certificates,openssl \
  noble "$W" "$MIRROR"
 cat > "$W/etc/apt/sources.list" <<S
 deb $MIRROR noble main universe

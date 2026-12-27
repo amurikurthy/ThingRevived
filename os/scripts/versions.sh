@@ -11,9 +11,9 @@ META_REV=6c72b0afe0c461f5e14b6256d949737f32d74055
 # Ubuntu as it was at this moment, so the same packages come out each time. A later moment brings Ubuntu's fixes, and
 # then the update for the phone app gets as much bigger
 UBUNTU_URL=https://snapshot.ubuntu.com/ubuntu/20261226T120000Z
-# what the kernel says about when it was made. Kept as it is, the kernel comes out byte for byte the same, and stays
-# out of the update. Change both with anything in os/kernel
-export KBUILD_BUILD_VERSION=2 KBUILD_BUILD_TIMESTAMP="Sat Dec 26 17:51:01 UTC 2026"
+# what the kernel says about when it was made. Kept as it is, the kernel comes out byte for byte as it has run on a real
+# Car Thing, and stays out of the update. Change them with anything in os/kernel
+KERNEL_COUNT=2 KERNEL_MADE="Sat Dec 26 17:51:01 UTC 2026" KERNEL_FIRST_MADE="Thu Dec 24 19:38:25 UTC 2026"
 BUILD=${BUILD:-/var/tmp/thingrevived}
 TOP=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 CROSS_COMPILE=aarch64-linux-gnu-

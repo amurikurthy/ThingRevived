@@ -26,7 +26,7 @@ for part, top in (("root", sys.argv[2]), ("boot", sys.argv[3])):
             if (os.path.relpath(f, top), hashlib.sha256(pathlib.Path(f).read_bytes()).hexdigest()) in have: kept += 1
             else: pathlib.Path(f).write_text("from an older version"); gone += 1
     pathlib.Path(top, "left-over").write_text("x")
-    print(f"        {part}: {kept} files that every version has, {gone} that the update has to bring")
+    print(f"{'::notice::' if 'GITHUB_ACTIONS' in os.environ else '        '}{part}: {kept} files that every version has, {gone} that the update has to bring")
 P
 KEY=$(cat "$HERE/../os/update-key.pub") UPDATE=$W/assets/car.update SYSTEM=$W/old BOOT=$W/boot "$RUN" --ignored --exact update::tests::a_real_one
 # byte for byte, with owners, modes and links

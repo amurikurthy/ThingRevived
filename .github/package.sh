@@ -2,7 +2,7 @@
 # Puts the parts that system.yml made together and signs them: package.sh PARTS KEYS OUT
 set -euo pipefail
 sudo apt-get update -qq && sudo apt-get install -y -qq mtools dosfstools gdisk u-boot-tools python3-pil openjdk-21-jdk-headless aapt zipalign apksigner
-JAVA_HOME=$(dirname "$(dirname "$(readlink -f /usr/bin/javac)")"); PATH=$JAVA_HOME/bin:$PATH
+JAVA_HOME=/usr/lib/jvm/java-21-openjdk-$(dpkg --print-architecture); PATH=$JAVA_HOME/bin:$PATH
 B=$BUILD/linux/arch/arm64/boot; mkdir -p "$B/dts/amlogic"
 mv "$1/linux/Image" "$B/"; mv "$1/linux/meson-g12a-superbird.dtb" "$B/dts/amlogic/"; mv "$1/boot/superbird-boot.bin" "$BUILD/"
 sudo tar --xattrs --xattrs-include='*' --numeric-owner -C "$BUILD" -xpf "$1/rootfs/rootfs.tar.zst"
