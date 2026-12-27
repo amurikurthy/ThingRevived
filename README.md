@@ -23,18 +23,28 @@ notifications. The two find each other whenever the Car Thing gets power, with n
 
 ## What it does
 
-| | |
-|---|---|
-| ![Home, with shelves of what was played lately and playlists](docs/screens/home.png) | ![Lyrics, with the line that is sung highlighted](docs/screens/lyrics.png) |
-| **Home.** What you played lately, playlists, albums, and the artists you follow | **Lyrics** in time with the song, also while it plays on another device |
-| ![An artist's page with songs and albums](docs/screens/artist.png) | ![Songs like the one that is playing](docs/screens/songs-like.png) |
-| **From the song to more.** Press the artist's name for their page, or the line above the title for the playlist or album it plays from | **Songs like this one**, mixed from its artists, who they record with, and your own playlists |
-| ![The notifications page](docs/screens/notifications.png) | ![A call comes in over the player](docs/screens/call.png) |
-| **Notifications.** Every unread one on a page of its own, and pop-ups from the apps you choose | **Calls.** See who it is, answer, decline and hang up |
-| ![Search with the keyboard open](docs/screens/search.png) | ![Weather: now, the next hours and five days](docs/screens/weather.png) |
-| **Search**, with a keyboard laid out as on your phone. Tap, or swipe over the letters | **Weather** on one screen: now, the next hours, and five days |
-| ![Quick settings: brightness, sleep timer, clock screen](docs/screens/quick-settings.png) | ![The clock screen](docs/screens/clock.png) |
-| **Quick settings.** Pull down from the top for brightness, the sleep timer and Settings | **A clock screen** for when nothing has to be pressed |
+<table>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/screens/home.png" alt="Home, with shelves of what was played lately and playlists"><br><b>Home.</b> What you played lately, playlists, albums, and the artists you follow</td>
+    <td width="50%" valign="top"><img src="docs/screens/lyrics.png" alt="Lyrics, with the line that is sung highlighted"><br><b>Lyrics</b> in time with the song, also while it plays on another device</td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/screens/artist.png" alt="An artist's page with songs and albums"><br><b>From the song to more.</b> Press the artist's name for their page, or the line above the title for the playlist or album it plays from</td>
+    <td width="50%" valign="top"><img src="docs/screens/songs-like.png" alt="Songs like the one that is playing"><br><b>Songs like this one</b>, mixed from its artists, who they record with, and your own playlists</td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/screens/notifications.png" alt="The notifications page"><br><b>Notifications.</b> Every unread one on a page of its own, and pop-ups from the apps you choose</td>
+    <td width="50%" valign="top"><img src="docs/screens/call.png" alt="A call comes in over the player"><br><b>Calls.</b> See who it is, answer, decline and hang up</td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/screens/search.png" alt="Search with the keyboard open"><br><b>Search</b>, with a keyboard laid out as on your phone. Tap, or swipe over the letters</td>
+    <td width="50%" valign="top"><img src="docs/screens/weather.png" alt="Weather: now, the next hours and five days"><br><b>Weather</b> on one screen: now, the next hours, and five days</td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/screens/quick-settings.png" alt="Quick settings: brightness, sleep timer, clock screen"><br><b>Quick settings.</b> Pull down from the top for brightness, the sleep timer and Settings</td>
+    <td width="50%" valign="top"><img src="docs/screens/clock.png" alt="The clock screen"><br><b>A clock screen</b> for when nothing has to be pressed</td>
+  </tr>
+</table>
 
 And:
 
@@ -46,9 +56,12 @@ And:
 - **Four sizes** for everything on screen, from Small to Extra large
 - **Updates over Bluetooth**, with the version before kept to go back to
 
-| Small | Extra large, which it starts with |
-|---|---|
-| ![The library at the size Small](docs/screens/size-small.png) | ![The library at the size Extra large](docs/screens/size-extra-large.png) |
+<table>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/screens/size-small.png" alt="The library at the size Small"><br><b>Small</b></td>
+    <td width="50%" valign="top"><img src="docs/screens/size-extra-large.png" alt="The library at the size Extra large"><br><b>Extra large</b>, which it starts with</td>
+  </tr>
+</table>
 
 *Every picture here comes from the app itself. The music, the people and the messages in them are invented.*
 
@@ -151,9 +164,12 @@ Have the Car Thing on and near the phone.
    message, press **Open App info**, tap the three dots at the top, choose **Allow restricted settings**, go back, and press
    **Fix** once more.
 
-| Step 1 | Step 4 |
-|---|---|
-| <img src="docs/screens/phone-connect.png" width="380" alt="The phone app at its first start, with the button Connect the Car Thing"> | <img src="docs/screens/phone-permissions.png" width="380" alt="The list of permissions in the phone app, each with a Fix button"> |
+<table>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/screens/phone-connect.png" alt="The phone app at its first start, with the button Connect the Car Thing"><br><b>1.</b> The app at its first start</td>
+    <td width="50%" valign="top"><img src="docs/screens/phone-permissions.png" alt="The list of permissions in the phone app, each with a Fix button"><br><b>4.</b> The permissions, before any is given</td>
+  </tr>
+</table>
 
 ### 6. Check that it works
 
