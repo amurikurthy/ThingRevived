@@ -19,6 +19,8 @@ emulators. See [What is tested](#what-is-tested) before you flash.
 
 - **Home** with what you played lately, playlists, albums, top artists and the artists you follow
 - **Library**, **search**, album, playlist and artist pages
+- **From the song to more**: press the artist's name for their songs and albums, or the line above the title
+  for the playlist or album that the song plays from. The button with the waves lists songs like it
 - **Player** with cover, title, artist, seek, play, back, forward, shuffle, loop, like, queue and
   "play on" for your speakers and computers
 - **Synced lyrics**, with one timing for all songs in Settings
@@ -284,7 +286,10 @@ See [docs/TESTED.md](docs/TESTED.md).
   songs, not even with a link. Play and Shuffle work, and the page then lists what is playing, what comes
   next and what it has heard from that playlist before. All others show their songs, also those that
   someone else made.
-- **Artist pages show albums**, because Spotify removed top songs for apps.
+- **Spotify's song radio isn't open to apps**, and neither are its recommendations or an artist's top songs.
+  Artist pages show songs from Spotify's search, then albums. "Songs like" mixes songs by the song's artists,
+  by those they record with, and what stands beside them in your own playlists, then lists playlists about the
+  artist.
 - **No typing by voice.** Spotify's rules for developers do not allow controlling it by voice, and that
   covers a spoken search.
 - **Play, skip and volume go out as a Bluetooth remote** when Spotify is not linked. They reached a

@@ -59,7 +59,7 @@ HIDDEN = 5  # made by Spotify, which plays for apps but does not list its songs
 def playlist(i): return {"type": "playlist", "uri": f"spotify:playlist:pl{i}", "id": f"pl{i}", "name": LISTS[i % 13] + (f" {i // 13 + 1}" if i > 12 else ""), "owner": {"display_name": "Spotify" if i == HIDDEN else "You"}, "images": [{"url": images(100 + i)[0]["url"], "width": None, "height": None}]}
 def track(i, al=None):
     al = i % 24 if al is None else al
-    return {"type": "track", "uri": f"spotify:track:t{i}", "id": f"t{i}", "name": SONGS[i % 20], "duration_ms": 214000 if i == 0 else 150000 + i * 7919 % 150000, "artists": [artist(al % 11)], "album": album(al)}
+    return {"type": "track", "uri": f"spotify:track:t{i}", "id": f"t{i}", "name": SONGS[i % 20], "duration_ms": 214000 if i == 0 else 150000 + i * 7919 % 150000, "artists": [artist(al % 11)] + ([artist((al + 3) % 11)] if i % 7 == 4 else []), "album": album(al)}
 
 
 S = dict(track=0, ms=41000, at=time.time(), playing=True, shuffle=False, repeat="off", device="phone", volume={"phone": 40, "pc": 55, "speaker": 30}, saved=set(), context="spotify:album:al0")
@@ -149,13 +149,13 @@ class H(BaseHTTPRequestHandler):
 
     def api(self, m, p, q, body):
         if p == "/me/player" and m == "GET":
-            return self.send({"is_playing": S["playing"], "progress_ms": progress(), "shuffle_state": S["shuffle"], "repeat_state": S["repeat"], "device": device(S["device"]), "context": {"uri": S["context"]}, "item": track(S["track"])})
+            return self.send({"is_playing": S["playing"], "progress_ms": progress(), "shuffle_state": S["shuffle"], "repeat_state": S["repeat"], "device": device(S["device"]), "context": {"uri": S["context"]} if S["context"] else None, "item": track(S["track"])})
         if p == "/me/player" and m == "PUT": S["device"] = body["device_ids"][0]; jump(progress(), body.get("play", S["playing"])); return self.send()
         if p == "/me/player/devices": return self.send({"devices": [device(k) for k in DEV]})
         if p == "/me/player/queue": return self.send({"queue": [track(S["track"] + 1 + i) for i in range(12)]})
         if p == "/me/player/pause": jump(progress(), False); return self.send()
         if p == "/me/player/play":
-            if "uris" in body: S["track"] = int(body["uris"][0].split(":t")[-1].lstrip("rack:t") or 0)
+            if "uris" in body: S["context"] = None; S["track"] = int(body["uris"][0].split(":t")[-1].lstrip("rack:t") or 0)
             if "context_uri" in body:
                 S["context"] = body["context_uri"]
                 o = body.get("offset", {}).get("uri"); S["track"] = int(o.rsplit(":t", 1)[1]) if o else 7
@@ -176,6 +176,10 @@ class H(BaseHTTPRequestHandler):
         if p == "/me/top/artists": return self.send({"items": [artist((i * 3) % 11) for i in range(9)]})
         if p == "/search":
             assert int(q["limit"]) <= 10
+            if q["q"].startswith("artist:"):  # only what is by them, a page at a time
+                who = q["q"][7:].strip('"'); l = [t for t in map(track, range(180)) if any(a["name"] == who for a in t["artists"])]
+                o = int(q.get("offset", 0)); return self.send({"tracks": {"items": l[o:o + 10], "total": len(l)}})
+            if q["type"] == "playlist": return self.send({"playlists": {"items": [None] + [{**playlist(20 + k), "name": f"{q['q']} {x}"} for k, x in enumerate(("mix", "radio", "and friends"))]}})
             w = q["q"].lower(); pick = lambda names, make: [make(i) for i, x in enumerate(names) if w in x.lower()][:int(q["limit"])]
             return self.send({"tracks": {"items": pick(SONGS, track)}, "albums": {"items": pick(ALBUMS, album)}, "artists": {"items": pick(ARTISTS, artist)}, "playlists": {"items": [None] + pick(LISTS, playlist)}})
         s = p.strip("/").split("/")

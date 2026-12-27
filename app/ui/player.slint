@@ -54,6 +54,14 @@ component LyricsView inherits Rectangle {
   }
 }
 
+// lies over a name that opens something
+component Name inherits Rectangle {
+  in property <bool> focused;
+  callback clicked;
+  border-radius: 10px; background: t.pressed ? #ffffff1a : transparent; border-width: self.focused ? 3px : 0px; border-color: Theme.accent;
+  t := TouchArea { clicked => { root.clicked(); } }
+}
+
 export component PlayerView inherits Rectangle {
   property <length> cx: Theme.cover + 36px;
   property <length> cw: root.width - self.cx - Theme.knob;
@@ -68,7 +76,8 @@ export component PlayerView inherits Rectangle {
     cache-rendering-hint: true;
     background: @linear-gradient(180deg, App.tint 0%, App.tint.darker(0.7) 100%);
     Art { x: 20px; y: root.art-y; width: Theme.cover; height: Theme.cover; art: App.cover; has-art: App.has-cover; }
-    Text { x: root.cx; y: 38px; width: root.cw - 56px; text: App.album; font-size: 15px; font-weight: 600; color: #ffffff9a; overflow: elide; }
+    from := Text { x: root.cx; y: 38px; width: min(root.cw - 72px, self.preferred-width); text: App.source != "" ? App.source : App.album; font-size: 15px; font-weight: 600; color: #ffffffb8; overflow: elide; }
+    if App.source-open && from.text != "": Icon { x: from.x + from.width + 1px; y: from.y + (from.height - 16px) / 2; size: 16px; tone: #ffffffb8; source: @image-url("icons/more.svg"); }
     property <length> room: root.low - 80px - 46px - 28px - 58px;
     // as large as fits: a long name gets smaller letters, and at last an end in dots
     big := Text { visible: false; width: root.cw; text: name.text; font-size: 28px; font-weight: 700; wrap: word-wrap; }
@@ -76,10 +85,13 @@ export component PlayerView inherits Rectangle {
     // as high as the whole lines that fit
     property <length> lines: big.preferred-height > self.room && name.preferred-height > self.room ? max(1, floor(self.room / one.preferred-height)) * one.preferred-height : name.preferred-height;
     name := Text { x: root.cx; y: 58px + max(0px, parent.room - parent.lines); width: root.cw; height: parent.lines; text: App.has-track ? App.title : "Nothing playing"; font-size: big.preferred-height > parent.room ? 21px : 28px; font-weight: 700; color: Theme.text; wrap: word-wrap; overflow: elide; vertical-alignment: top; }
-    Text { x: root.cx; y: root.low - 152px; width: root.cw; text: App.has-track ? App.artist : "Pick something from Home"; font-size: 20px; color: #ffffffb8; overflow: elide; }
+    by := Text { x: root.cx; y: root.low - 152px; width: min(root.cw - (App.linked && App.has-track ? 20px : 0px), self.preferred-width); text: App.has-track ? App.artist : "Pick something from Home"; font-size: 20px; color: #ffffffb8; overflow: elide; }
+    if App.linked && App.has-track: Icon { x: by.x + by.width + 1px; y: by.y + (by.height - 18px) / 2; size: 18px; tone: #ffffffb8; source: @image-url("icons/more.svg"); }
   }
   Rectangle {
     visible: root.shown;
+    if App.source-open: Name { x: root.cx - 8px; y: 26px; width: root.cw - 48px; height: 36px; focused: App.player-sel == "from"; clicked => { App.open-source(); } }
+    if App.linked && App.has-track: Name { x: root.cx - 8px; y: root.low - 158px; width: root.cw + 8px; height: 38px; focused: App.player-sel == "artist"; clicked => { App.open-artist(); } }
     IconButton { x: root.width - Theme.knob - 48px; y: 20px; icon: @image-url("icons/down.svg"); clicked => { App.back(); } }
     HorizontalLayout {
       x: root.cx - 10px; y: root.low - 80px; width: root.cw + 10px; height: 80px; alignment: space-between;
@@ -99,9 +111,10 @@ export component PlayerView inherits Rectangle {
       if App.can-like: IconButton { focused: App.player-sel == "like"; icon: App.liked ? @image-url("icons/heart-on.svg") : @image-url("icons/heart.svg"); tone: App.liked ? Theme.accent : Theme.text; clicked => { App.toggle-like(); } }
       IconButton { focused: App.player-sel == "lyrics"; icon: @image-url("icons/lyrics.svg"); clicked => { App.open-lyrics(); } }
       if App.can-queue: IconButton { focused: App.player-sel == "queue"; icon: @image-url("icons/queue.svg"); clicked => { App.open-sheet(Sheet.queue); } }
+      if App.linked && App.has-track: IconButton { focused: App.player-sel == "radio"; icon: @image-url("icons/radio.svg"); clicked => { App.open-radio(); } }
       Rectangle { horizontal-stretch: 1; }
       Rectangle {
-        width: min(316px, root.width - 28px - Theme.knob - 224px, dl.preferred-width); border-radius: 30px; cache-rendering-hint: true; border-width: App.player-sel == "device" ? 3px : 0px; border-color: Theme.accent;
+        width: min(316px, root.width - 28px - Theme.knob - (App.linked && App.has-track ? 284px : 224px), dl.preferred-width); border-radius: 30px; cache-rendering-hint: true; border-width: App.player-sel == "device" ? 3px : 0px; border-color: Theme.accent;
         dl := HorizontalLayout {
           padding-left: 14px; padding-right: 18px; spacing: 10px;
           VerticalLayout { alignment: center; Icon { size: 24px; tone: Theme.accent; source: Icons.device(App.device-kind); } }
@@ -141,7 +154,7 @@ export component MiniPlayer inherits Rectangle {
 }
 
 export component Sheets inherits Rectangle {
-  property <bool> open: App.sheet == Sheet.queue || App.sheet == Sheet.devices;
+  property <bool> open: App.sheet == Sheet.queue || App.sheet == Sheet.devices || App.sheet == Sheet.people;
   visible: panel.x < root.width;
   Rectangle { property <float> dark: root.open ? 0.55 : 0; animate dark { duration: Theme.move; } background: #000000.with-alpha(self.dark); }
   TouchArea { clicked => { App.back(); } }
@@ -149,7 +162,7 @@ export component Sheets inherits Rectangle {
     width: min(522px, root.width - 60px); x: root.open ? root.width - self.width : root.width; background: Theme.raised;
     animate x { duration: Theme.move; easing: ease-out; }
     TouchArea { }
-    Text { x: 16px; y: 30px; text: App.sheet == Sheet.queue ? "Up next" : "Play on"; font-size: 24px; font-weight: 700; color: Theme.text; }
+    Text { x: 16px; y: 30px; text: App.sheet == Sheet.queue ? "Up next" : App.sheet == Sheet.people ? "Artists" : "Play on"; font-size: 24px; font-weight: 700; color: Theme.text; }
     IconButton { x: parent.width - Theme.knob - 52px; y: 18px; icon: @image-url("icons/close.svg"); clicked => { App.back(); } }
     if App.sheet == Sheet.queue: qf := Flickable {
       flicked => { App.scrolled(); }
@@ -170,6 +183,18 @@ export component Sheets inherits Rectangle {
       changed turns => { qf.bring(); }
       function bring() { if (App.knob-mode && qf.sel >= 0) { qfollow.to(clamp(-(max(0, qf.sel - 1) * 64px), min(0px, qf.height - qf.content-height), 0px)); } }
       if App.queue-count == 0: Text { x: 16px; y: 20px; text: "Nothing queued"; font-size: 18px; color: Theme.dim; }
+    }
+    if App.sheet == Sheet.people: pf := Flickable {
+      y: 74px; height: parent.height - 74px; content-height: App.people.length * 64px + 20px;
+      for p[i] in App.people: Rectangle {
+        x: 6px; y: i * 64px; width: panel.width - 6px - 64px; height: 60px; border-radius: 12px; background: pt.pressed ? #ffffff1a : transparent;
+        border-width: App.knob-mode && App.people-sel == i ? 3px : 0px; border-color: Theme.accent;
+        Text { x: 14px; width: parent.width - 28px; text: p; font-size: 19px; font-weight: 600; color: Theme.text; vertical-alignment: center; overflow: elide; }
+        pt := TouchArea { clicked => { App.pick-person(i); } }
+      }
+      pfollow := Follow { pos <=> pf.content-y; }
+      property <int> sel: App.people-sel;
+      changed sel => { if (App.knob-mode) { pfollow.to(clamp(-(max(0, pf.sel - 1) * 64px), min(0px, pf.height - pf.content-height), 0px)); } }
     }
     if App.sheet == Sheet.devices: Flickable {
       y: 74px; height: parent.height - 74px; content-height: App.devices.length * 72px + 80px;

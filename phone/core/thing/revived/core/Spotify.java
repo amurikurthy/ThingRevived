@@ -7,7 +7,13 @@ import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -36,7 +42,7 @@ public final class Spotify {
     public void setClientId(String id) { if (validId(id)) phone.keep("client_id", id); }
     public synchronized boolean linked() { return !kept("refresh").isEmpty() && validId(clientId()); }
     public long daysLeft() { try { return LIFETIME_DAYS - (System.currentTimeMillis() - Long.parseLong(kept("approved"))) / 86_400_000L; } catch (NumberFormatException e) { return 0; } }
-    public synchronized void unlink() { phone.keep("refresh", ""); token = null; phone.linkChanged(); }
+    public synchronized void unlink() { phone.keep("refresh", ""); token = null; own = null; phone.linkChanged(); }
 
     private static String random(int n) { byte[] b = new byte[n]; new SecureRandom().nextBytes(b); return Base64.getUrlEncoder().withoutPadding().encodeToString(b); }
 
@@ -138,6 +144,8 @@ public final class Spotify {
             case "library.top": return each(items(get("/me/top/artists?limit=20&time_range=short_term")), Spotify::item);
             case "library.recent": return recent();
             case "artist.albums": return each(items(get("/artists/" + id(with.getString("id")) + "/albums?include_groups=album,single&limit=10")), Spotify::item);
+            case "artist.songs": return artistSongs(with.getString("uri"), with.getString("title"), 2);
+            case "song.like": return like(with.getJSONObject("song"));
             case "open": return open(with.getString("uri"));
             case "songs": return songs(with.getJSONObject("of"), with);
             case "search": return search(with.getString("query"));
@@ -219,9 +227,92 @@ public final class Spotify {
     }
     private JSONObject songs(JSONObject of, JSONObject with) throws Trouble, JSONException {
         String uri = s(of, "uri");
-        if (uri.startsWith("spotify:album:")) return paged(at("/albums/" + id(uri) + "/tracks?limit=50", with), t -> { JSONObject x = song(t); try { return x == null ? null : x.put("album", s(of, "title")).put("art", s(of, "art")).put("art_small", s(of, "art_small")); } catch (JSONException e) { return x; } });
+        if (uri.startsWith("spotify:album:")) return paged(at("/albums/" + id(uri) + "/tracks?limit=50", with), t -> { JSONObject x = song(t); try { return x == null ? null : x.put("album", s(of, "title")).put("album_uri", uri).put("art", s(of, "art")).put("art_small", s(of, "art_small")); } catch (JSONException e) { return x; } });
         if (uri.startsWith("spotify:playlist:")) return paged(at("/playlists/" + id(uri) + "/items?limit=50", with), x -> song(x.optJSONObject("item") != null ? x.optJSONObject("item") : x.optJSONObject("track")));
         throw new Trouble("missing");
+    }
+    /** Spotify no longer lists an artist's top songs for apps like this one. Its search still knows what is by whom. */
+    private JSONArray artistSongs(String uri, String name, int pages) throws Trouble, JSONException {
+        JSONArray out = new JSONArray(); Set<String> had = new HashSet<>();
+        for (int n = 0; n < pages; n++) {
+            JSONObject v = get("/search?type=track&limit=10&offset=" + n * 10 + "&q=" + Http.encode("artist:\"" + name.replace("\"", "") + "\""));
+            JSONArray a = v == null ? null : items(v.optJSONObject("tracks"));
+            for (int i = 0; a != null && i < a.length(); i++) {
+                JSONObject x = song(a.optJSONObject(i));
+                // the same song is often there again from another record
+                if (x != null && by(x, uri) && had.add(plain(s(x, "title")))) out.put(x);
+            }
+            if (a == null || a.length() < 10) break;
+        }
+        return out;
+    }
+    private static boolean by(JSONObject song, String artist) { JSONArray a = song.optJSONArray("artists"); for (int i = 0; a != null && i < a.length(); i++) if (s(a.optJSONObject(i), "uri").equals(artist)) return true; return false; }
+    private static String plain(String title) { return title.toLowerCase(Locale.ROOT).replaceAll(" [-(\\[].*", ""); }
+
+    /**
+     * Songs like one. Spotify keeps its song radio and its recommendations to itself, so this mixes what stands
+     * beside the artist in the person's own playlists with songs by its artists and by those they record with.
+     * People's playlists about the artist close it: they play, whether or not Spotify lets apps read them.
+     */
+    private JSONArray like(JSONObject song) throws Trouble, JSONException {
+        JSONArray who = song.optJSONArray("artists");
+        if (who == null || who.length() == 0) throw new Trouble("missing");
+        String first = s(who.optJSONObject(0), "uri"), name = s(who.optJSONObject(0), "title");
+        List<JSONObject> theirs = new ArrayList<>(), friends = new ArrayList<>(), beside = new ArrayList<>();
+        Map<String, String> known = new LinkedHashMap<>(); Set<String> main = new HashSet<>();
+        for (int i = 0; i < who.length() && i < 3; i++) {
+            main.add(s(who.optJSONObject(i), "uri"));
+            add(theirs, artistSongs(s(who.optJSONObject(i), "uri"), s(who.optJSONObject(i), "title"), 2));
+        }
+        for (JSONObject x : theirs) { JSONArray a = x.getJSONArray("artists"); for (int i = 0; i < a.length(); i++) if (!main.contains(s(a.getJSONObject(i), "uri"))) known.putIfAbsent(s(a.getJSONObject(i), "uri"), s(a.getJSONObject(i), "title")); }
+        JSONArray lists = new JSONArray();
+        // the rest makes it better, and a part that fails does not take away what is there
+        try {
+            int n = 0;
+            for (Map.Entry<String, String> k : known.entrySet()) if (n++ < 3) add(friends, artistSongs(k.getKey(), k.getValue(), 1));
+            for (JSONArray l : ownLists()) {
+                boolean fits = false;
+                for (int k = 0; k < l.length(); k++) fits |= by(l.getJSONObject(k), first);
+                for (int k = 0; fits && k < l.length(); k++) if (!by(l.getJSONObject(k), first)) beside.add(l.getJSONObject(k));
+            }
+            JSONObject v = get("/search?type=playlist&limit=10&q=" + Http.encode(name));
+            JSONArray found = v == null ? null : items(v.optJSONObject("playlists"));
+            for (int i = 0; found != null && i < found.length() && lists.length() < 5; i++) {
+                JSONObject x = found.optJSONObject(i) == null ? null : item(found.optJSONObject(i));
+                if (x != null && s(x, "title").toLowerCase(Locale.ROOT).contains(name.toLowerCase(Locale.ROOT))) lists.put(x.put("artist", "Playlist"));
+            }
+        } catch (Trouble e) { if (theirs.isEmpty()) throw e; }
+        // the song itself, then the kinds in turn, and nobody but its own artists more than three times
+        JSONArray out = new JSONArray().put(song); Set<String> had = new HashSet<>(); Map<String, Integer> times = new HashMap<>();
+        had.add(plain(s(song, "title")) + s(song, "artist"));
+        List<List<JSONObject>> from = List.of(beside, theirs, friends);
+        int[] at = new int[3];
+        for (boolean more = true; more && out.length() < 40; ) {
+            more = false;
+            for (int i = 0; i < 3 && out.length() < 40; i++) while (at[i] < from.get(i).size()) {
+                JSONObject x = from.get(i).get(at[i]++);
+                if (!had.add(plain(s(x, "title")) + s(x, "artist")) || (i != 1 && times.merge(s(x, "artist"), 1, Integer::sum) > 3)) continue;
+                out.put(x); more = true; break;
+            }
+        }
+        for (int i = 0; i < lists.length(); i++) out.put(lists.getJSONObject(i));
+        return out;
+    }
+    private static void add(List<JSONObject> to, JSONArray a) throws JSONException { for (int i = 0; i < a.length(); i++) to.add(a.getJSONObject(i)); }
+    private List<JSONArray> own; private long ownAt;
+    /** The songs of the first few playlists of theirs that Spotify lets this app read, kept for an hour. */
+    private synchronized List<JSONArray> ownLists() throws Trouble, JSONException {
+        if (own != null && System.currentTimeMillis() - ownAt < 3_600_000) return own;
+        List<JSONArray> l = new ArrayList<>();
+        JSONArray p = items(get("/me/playlists?limit=30"));
+        for (int i = 0, tried = 0; p != null && i < p.length() && l.size() < 8 && tried < 12; i++) {
+            JSONObject x = p.optJSONObject(i);
+            if (x == null || s(x.optJSONObject("owner"), "display_name").equals("Spotify")) continue;
+            tried++;
+            try { l.add(songs(new JSONObject().put("uri", s(x, "uri")), new JSONObject()).getJSONArray("items")); } catch (Trouble e) { if (!e.code.equals("missing") && !e.code.equals("forbidden")) throw e; }
+        }
+        own = l; ownAt = System.currentTimeMillis();
+        return l;
     }
     private JSONArray search(String q) throws Trouble, JSONException {
         JSONObject v = get("/search?type=track,album,artist,playlist&limit=6&best_match=true&q=" + Http.encode(q));
@@ -273,6 +364,7 @@ public final class Spotify {
         JSONArray img = from == null ? null : from.optJSONArray("images");
         try { return new JSONObject().put("uri", uri).put("title", s(v, "name")).put("sub", sub).put("art", picture(img, 165)).put("art_small", picture(img, 60)); } catch (JSONException e) { throw new AssertionError(e); }
     }
+    private static JSONObject who(JSONObject x) { try { return new JSONObject().put("uri", s(x, "uri")).put("title", s(x, "name")); } catch (JSONException e) { throw new AssertionError(e); } }
     static JSONObject song(JSONObject v) {
         if (s(v, "uri").isEmpty()) return null;
         boolean episode = s(v, "type").equals("episode");
@@ -280,6 +372,7 @@ public final class Spotify {
         JSONArray img = from == null ? null : from.optJSONArray("images");
         try {
             return new JSONObject().put("uri", s(v, "uri")).put("title", s(v, "name")).put("artist", episode ? s(v.optJSONObject("show"), "name") : names(v.optJSONArray("artists"))).put("album", s(album, "name"))
+                .put("artists", each(episode ? null : v.optJSONArray("artists"), x -> s(x, "uri").isEmpty() ? null : who(x))).put("album_uri", s(album, "uri"))
                 .put("ms", Math.max(0, v.optLong("duration_ms"))).put("art", picture(img, 300)).put("art_small", picture(img, 60));
         } catch (JSONException e) { throw new AssertionError(e); }
     }

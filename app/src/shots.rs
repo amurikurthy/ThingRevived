@@ -94,7 +94,8 @@ impl Rig {
         match what {
             "shuffle" => from(24.0), "prev" => from(72.0 + gap), "play" => from(133.0 + 2.0 * gap), "next" => from(194.0 + 3.0 * gap), "repeat" => from(242.0 + 4.0 * gap),
             "bar" => (cx + cw / 2.0, h - 177.0),
-            "like" => (36.0, h - 36.0), "lyrics" => (96.0, h - 36.0), "queue" => (156.0, h - 36.0),
+            "like" => (36.0, h - 36.0), "lyrics" => (96.0, h - 36.0), "queue" => (156.0, h - 36.0), "radio" => (216.0, h - 36.0),
+            "from" => (cx + 30.0, 44.0), "artist" => (cx + 30.0, h - 207.0),
             key => {
                 let high = (h - models::BELOW / models::scale()).min(216.0);
                 let caps = self.a().get_keys();
@@ -345,8 +346,75 @@ pub fn run() {
     r.check("and a tap jumps to one of them", |a| a.get_title() == third && a.get_tracks().row_data(0).unwrap().title == third);
     r.input(Input::Back);
     r.a().invoke_open_card("spotify:artist:ar1".into());
-    r.check("an artist opens", |a| a.get_detail_kind() == "Artist" && a.get_track_count() == 6);
+    r.check("an artist opens", |a| a.get_detail_kind() == "Artist" && a.get_track_count() > 10);
+    let song = |a: &App, i: usize| a.get_tracks().row_data(i).unwrap_or_default();
+    r.check("with songs first, then the records", |a| song(a, 0).uri.starts_with("spotify:track:") && song(a, a.get_track_count() as usize - 1).artist == "Album");
     r.shot("artist");
+    let second = r.a().get_tracks().row_data(1).unwrap().title;
+    r.a().invoke_play_track(1);
+    r.run(1800);
+    r.check("a song of theirs plays when pressed", |a| a.get_title() == second && a.get_playing());
+    let who = r.a().get_detail().title;
+    r.check("the player says where it plays from", |a| a.get_source() == format!("From {who}").as_str() && a.get_source_open());
+    r.a().set_player_open(true); r.run(600);
+    r.shot("player-from-artist");
+    // the names on the player open what they name
+    r.a().invoke_go(Page::Home); r.run(200);
+    r.a().invoke_open_card("spotify:playlist:pl3".into());
+    r.check("a playlist to play from", |a| a.get_track_count() == 50);
+    let list = r.a().get_detail().title;
+    r.a().invoke_play_track(4);
+    r.run(1800);
+    r.a().set_player_open(true); r.run(600);
+    r.check("a playlist is named on the player", |a| a.get_source() == format!("From {list}").as_str());
+    r.shot("player-from-playlist");
+    r.a().invoke_go(Page::Home); r.a().set_player_open(true); r.run(600);
+    r.touch("from");
+    r.check("a press on it opens the playlist", |a| !a.get_player_open() && a.get_page() == Page::Detail && a.get_detail().title == list && a.get_track_count() == 50);
+    r.input(Input::Back);
+    r.check("Back goes to the player again", |a| a.get_player_open() && a.get_page() == Page::Home);
+    r.run(600);
+    r.touch("artist");
+    r.check("a song by two artists asks which", |a| a.get_sheet() == Sheet::People && a.get_people().row_count() == 2);
+    r.shot("artists-sheet");
+    let friend = r.a().get_people().row_data(1).unwrap();
+    r.input(Input::Knob(1)); r.input(Input::Knob(1));
+    press(&r);
+    r.check("and opens that one, by the knob", |a| a.get_sheet() == Sheet::None && a.get_detail_kind() == "Artist" && a.get_detail().title == friend && a.get_detail().has_art && a.get_track_count() > 10);
+    r.input(Input::Back);
+    r.a().set_knob_mode(false);
+    r.a().invoke_next(); r.run(1800);
+    r.touch("artist");
+    r.check("a song by one opens its artist at once", |a| !a.get_player_open() && a.get_detail_kind() == "Artist" && a.get_detail().title == a.get_artist() && a.get_track_count() > 10);
+    r.input(Input::Back);
+    r.run(600);
+    let seed = r.a().get_title();
+    r.touch("radio");
+    r.check("songs like it open", |a| a.get_detail_kind() == "Songs like" && a.get_detail().title == seed && song(a, 0).title == seed && a.get_track_count() > 20 && !a.get_detail_can_save());
+    r.check("by more than its own artist", |a| { let me = a.get_artist(); (0..a.get_track_count() as usize).filter(|i| !song(a, *i).artist.contains(me.as_str())).count() > 8 });
+    r.check("with people's playlists last", |a| song(a, a.get_track_count() as usize - 1).artist == "Playlist");
+    r.shot("songs-like");
+    let third = r.a().get_tracks().row_data(2).unwrap().title;
+    r.a().invoke_play_track(2); r.run(1800);
+    r.check("they play in their order", |a| a.get_title() == third && a.get_source() == format!("From songs like {seed}").as_str());
+    r.a().set_player_open(true); r.run(600);
+    r.touch("from");
+    r.check("and the player leads back to them", |a| a.get_detail_kind() == "Songs like" && a.get_detail().title == seed && a.get_track_count() > 20);
+    let last = r.a().get_track_count() - 1;
+    r.a().invoke_play_track(last);
+    r.check("a playlist among them opens", |a| a.get_detail_kind() == "Playlist" && a.get_track_count() == 50);
+    r.input(Input::Back);
+    r.check("and Back goes to the songs", |a| a.get_detail_kind() == "Songs like");
+    r.input(Input::Back); r.input(Input::Back);
+    r.a().invoke_go(Page::Home);
+    r.a().invoke_open_card("spotify:album:al2".into());
+    r.check("an album to play from", |a| a.get_detail_kind() == "Album" && a.get_track_count() == 11);
+    r.a().invoke_play_track(3); r.run(1800);
+    let album = r.a().get_detail().title;
+    r.a().invoke_go(Page::Home); r.a().set_player_open(true); r.run(600);
+    r.check("an album is named on the player as it is", |a| a.get_source().is_empty() && a.get_album() == album && a.get_source_open());
+    r.touch("from");
+    r.check("and opens too", |a| a.get_detail_kind() == "Album" && a.get_detail().title == album && a.get_detail().has_art && a.get_track_count() == 11);
 
     // the Library's tabs by knob
     r.a().invoke_go(Page::Library); r.a().invoke_pick_tab(0); r.run(300);
@@ -775,6 +843,9 @@ fn gallery(r: &mut Rig, which: &str) {
         top(r); r.shot(&name("playlist")); r.drag((cx, h * 0.7), (cx, h * 0.7 - 70.0)); r.shot(&name("playlist-scrolled")); r.drag((cx, h * 0.7), (cx, h * 0.2)); r.shot(&name("playlist-songs"));
         r.a().invoke_open_card("spotify:album:al2".into()); r.run(1500); top(r); r.shot(&name("album"));
         r.a().set_track_sel(-3); r.a().set_knob_mode(true); r.input(Input::Knob(1)); r.input(Input::Knob(1)); r.shot(&name("album-knob-like")); r.input(Input::Knob(1)); r.shot(&name("album-knob-first")); r.input(Input::Knob(3)); r.shot(&name("album-knob-fourth")); r.a().set_knob_mode(false);
+        r.a().invoke_open_card("spotify:artist:ar1".into()); r.run(1500); top(r); r.shot(&name("artist"));
+        r.a().invoke_open_radio(); r.run(2500); set(&|a| { let mut d = a.get_detail(); d.title = LONG.into(); a.set_detail(d); }); top(r); r.shot(&name("songs-like"));
+        r.a().set_track_sel(-3); r.a().set_knob_mode(true); r.input(Input::Knob(1)); r.shot(&name("songs-like-knob")); r.a().set_knob_mode(false);
         r.a().invoke_go(Page::Settings); r.run(300); for _ in 0..3 { top(r); }
         for i in 0..7 { r.shot(&name(&format!("settings-{i}"))); r.drag((300.0, models::window().1 - 90.0), (300.0, models::window().1 - 90.0 - 120.0)); r.run(300); }
         set(&|a| a.set_settings(list(vec![
@@ -799,6 +870,9 @@ fn gallery(r: &mut Rig, which: &str) {
             set(&|a| { a.set_title(title.into()); a.set_artist(artist.into()); a.set_album(album.into()); a.set_has_cover(art); a.set_elapsed("1:02:45".into()); a.set_remaining("-1:12:30".into()); a.set_device_name(if art { "Kitchen speaker" } else { "The big speaker in the living room upstairs" }.into()); });
             r.shot(&name(&format!("player-{what}")));
         }
+        for (what, sel) in [("from", "from"), ("artist", "artist"), ("radio", "radio")] { set(&|a| { a.set_artist(if sel == "from" { "Ada" } else { WHO }.into()); a.set_source(if sel == "from" { "From Low" } else { LONG }.into()); a.set_source_open(true); a.set_player_sel(sel.into()); }); r.shot(&name(&format!("player-knob-{what}"))); }
+        set(&|a| { a.set_player_sel("".into()); a.set_people(list(WHO.split(", ").chain([LONG]).map(Into::into).collect())); a.set_people_sel(0); a.set_sheet(Sheet::People); }); r.shot(&name("artists-sheet"));
+        r.input(Input::Back); r.run(300);
         // over the player and the pages
         for (what, page) in [("over-player", true), ("over-home", false)] {
             r.a().set_player_open(page); if !page { r.a().invoke_go(Page::Home); } r.run(500);
@@ -847,7 +921,7 @@ fn knob(r: &mut Rig, size: &str) {
     let mut dice = move |n: u32| { seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345); (seed >> 16) % n };
     let (w, h) = models::window();
     let mut bad = 0;
-    for (name, page) in [("home", Page::Home), ("library", Page::Library), ("liked", Page::Library), ("playlist", Page::Detail), ("album", Page::Detail), ("search", Page::Search), ("settings", Page::Settings), ("notes", Page::Notes), ("queue", Page::Home)] {
+    for (name, page) in [("home", Page::Home), ("library", Page::Library), ("liked", Page::Library), ("playlist", Page::Detail), ("album", Page::Detail), ("artist", Page::Detail), ("like", Page::Detail), ("people", Page::Home), ("search", Page::Search), ("settings", Page::Settings), ("notes", Page::Notes), ("queue", Page::Home)] {
         if std::env::var("ONLY").is_ok_and(|o| !o.split(',').any(|x| x == name)) { continue; }
         r.a().set_knob_mode(false);
         match name {
@@ -855,6 +929,9 @@ fn knob(r: &mut Rig, size: &str) {
             "liked" => { r.a().invoke_go(Page::Library); r.a().invoke_pick_tab(3); }
             "playlist" => r.a().invoke_open_card("spotify:playlist:pl1".into()),
             "album" => r.a().invoke_open_card("spotify:album:al2".into()),
+            "artist" => r.a().invoke_open_card("spotify:artist:ar1".into()),
+            "like" => { r.a().invoke_open_radio(); r.run(1500); }
+            "people" => { let a = r.a(); a.set_player_open(true); a.set_people(slint::ModelRc::new(slint::VecModel::from((1..=9).map(|i| format!("Artist {i}").into()).collect::<Vec<_>>()))); a.set_people_sel(0); a.set_sheet(Sheet::People); }
             "search" => { r.a().invoke_go(Page::Search); r.a().invoke_clear_query(); r.run(400); r.touch("L"); r.touch("o"); r.touch("w"); r.run(1200); r.input(Input::Back); }
             "notes" => { waiting(23); r.a().invoke_go(Page::Notes); }
             "queue" => { r.a().invoke_go(Page::Home); r.a().set_player_open(true); r.a().invoke_open_sheet(Sheet::Queue); }
@@ -885,7 +962,7 @@ fn knob(r: &mut Rig, size: &str) {
                 if bad > 12 { break; }
             }
         }
-        r.input(Input::Back); if name == "queue" { r.a().set_player_open(false); }
+        r.input(Input::Back); if name == "queue" || name == "people" { r.a().set_player_open(false); }
     }
     r.misfits += bad;
     if bad == 0 { println!("ok      {size}: what the knob is on is always in view"); }

@@ -33,7 +33,11 @@ impl Item {
 }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Song { pub uri: String, pub title: String, pub artist: String, pub album: String, pub ms: u32, pub art: String, pub art_small: String }
+pub struct Song { pub uri: String, pub title: String, pub artist: String, pub album: String, pub ms: u32, pub art: String, pub art_small: String, pub artists: Vec<Who>, pub album_uri: String }
+/// An artist, by address and name.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Who { pub uri: String, pub title: String }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Playback {
@@ -91,6 +95,9 @@ impl Spotify {
     pub fn artists(&self, next: Option<&str>) -> Res<Paged<Item>> { ask("library.artists", json!({ "next": next })) }
     pub fn liked(&self, next: Option<&str>) -> Res<Paged<Song>> { ask("library.liked", json!({ "next": next })) }
     pub fn top_artists(&self) -> Res<Vec<Item>> { ask("library.top", json!({})) }
+    pub fn artist_songs(&self, uri: &str, name: &str) -> Res<Vec<Song>> { ask("artist.songs", json!({ "uri": uri, "title": name })) }
+    /// What people put beside the song's artist in their playlists, and more of its artists.
+    pub fn like(&self, song: &Song) -> Res<Vec<Song>> { ask("song.like", json!({ "song": song })) }
     pub fn artist_albums(&self, id: &str) -> Res<Vec<Item>> { ask("artist.albums", json!({ "id": id })) }
     /// What was playing lately, as things you can press: the playlist or album, else the song's album.
     pub fn recent(&self) -> Res<Vec<Item>> { ask("library.recent", json!({})) }

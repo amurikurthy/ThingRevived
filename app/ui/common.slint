@@ -17,7 +17,7 @@ export struct Dot { x: float, y: float }
 export struct Cap { label: string, hint: string, kind: string, x: float, w: float, row: int }
 
 export enum Page { setup, home, search, library, detail, notes, weather, settings }
-export enum Sheet { none, queue, devices, saver }
+export enum Sheet { none, queue, devices, people, saver }
 export enum SetupStep { bluetooth, confirm, connecting, link }
 
 // How large one unit is drawn is chosen in Settings, so the window has a different size in units for each
@@ -129,6 +129,16 @@ export global App {
   in-out property <int> queue-sel;
   in-out property <[Device]> devices;
   in-out property <int> device-sel;
+  // where the song plays from, and who made it if that is more than one
+  in-out property <string> source;
+  in-out property <bool> source-open;
+  in-out property <[string]> people;
+  in-out property <int> people-sel;
+  in-out property <bool> detail-can-save: true;
+  callback open-source();
+  callback open-artist();
+  callback open-radio();
+  callback pick-person(int);
 
   // lyrics
   in-out property <[string]> lines;

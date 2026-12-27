@@ -205,7 +205,7 @@ export component DetailView inherits Rectangle {
       x: 192px; y: 102px; height: 46px; spacing: 6px; alignment: start;
       Pill { text: "Play"; has-icon: true; icon: @image-url("icons/play.svg"); primary: true; focused: App.knob-mode && App.track-sel == -3; clicked => { App.play-context(false); } }
       Pill { text: "Shuffle"; has-icon: true; icon: @image-url("icons/shuffle.svg"); focused: App.knob-mode && App.track-sel == -2; clicked => { App.play-context(true); } }
-      if App.linked: IconButton { height: 48px; width: 48px; size: 26px; focused: App.knob-mode && App.track-sel == -1; icon: App.detail-saved ? @image-url("icons/heart-on.svg") : @image-url("icons/heart.svg"); tone: App.detail-saved ? Theme.accent : Theme.text; clicked => { App.save-detail(); } }
+      if App.linked && App.detail-can-save: IconButton { height: 48px; width: 48px; size: 26px; focused: App.knob-mode && App.track-sel == -1; icon: App.detail-saved ? @image-url("icons/heart-on.svg") : @image-url("icons/heart.svg"); tone: App.detail-saved ? Theme.accent : Theme.text; clicked => { App.save-detail(); } }
     }
   }
   // once the cover is on its way out, the name stays with the way back

@@ -1,7 +1,7 @@
 # What is tested, and what is not
 
-ThingRevived 0.3.5, December 26, 2026. On a real Car Thing so far: 0.2.1, a first test version of 0.3, 0.3.0
-flashed, and 0.3.1 as an update from the phone app.
+ThingRevived 0.3.6, December 27, 2026. On a real Car Thing so far: 0.2.1, a first test version of 0.3, 0.3.0
+flashed, and 0.3.1 and 0.3.4 as updates from the phone app.
 
 ## On a real Car Thing, version 0.2.1
 
@@ -88,7 +88,7 @@ with each version, which `docs/USB.md` describes.
 | The link's format, updates and their signatures, Bluetooth messages, a phone that is slow to answer, lyric timing, forecasts, settings, touch, keyboard, words from a swipe, pacing | `cargo test` | 48 of 48 pass |
 | Every screen at all four sizes, by touch and by knob, with all data through the phone app's own code, over a link held to 150 KB a second | `tests/app.sh`: against stand-ins for Spotify, LRCLIB, MusicBrainz and Open-Meteo, with invented music | All checks pass, 72 pictures |
 | Thumbs on Home: arcs, slants, slow starts, short flicks, a turn on the way, a touch that stops a shelf or comes right after a swipe | the same | Each moves what it is meant for, and none opens an album |
-| Nothing overlaps, is cut off or sits under the knob: some 73 screens at each of the four sizes, with very long and odd names | `GALLERY=0123 tests/app.sh`, which walks through everything on screen and measures it, and then a look at the pictures | Passes |
+| Nothing overlaps, is cut off or sits under the knob: some 80 screens at each of the four sizes, with very long and odd names | `GALLERY=0123 tests/app.sh`, which walks through everything on screen and measures it, and then a look at the pictures | Passes |
 | What the knob is on ends up all in view: Home, Library, liked songs, a playlist, an album, Search, Settings, notifications, the queue, at each size, with slow and fast turns, after a finger, while a list glides, and when a shelf is filled anew | the same | Passes |
 | Swipe typing | 51 words, each swiped ten times by a made-up sloppy finger | 84% right at once, 99% among the four words offered |
 | Without linking Spotify: song, cover, lyrics, queue, shuffle, repeat and like through the phone's own player | the same | Pass |
@@ -100,9 +100,11 @@ with each version, which `docs/USB.md` describes.
 | The real 0.3.1 onto 0.3.0, where the clock and the song's title came in seconds late after a start on a slow machine | the same | It installs, and they are there within seconds of the first picture |
 | 0.3.2 onto 0.3.1, pressed in Settings | the same | 8.4 MB come over, it starts at Extra large with the pairing, the phone and Spotify kept |
 | 0.3.3 onto 0.3.2, pressed in Settings | the same | Installed and started, Extra large, pairing and Spotify kept |
+| 0.3.6 onto 0.3.5, pressed in Settings | the same | Installed and started, pairing and Spotify kept |
 | The notifications page: every one from every app and none that only says something is running, opening one, going on with the knob, others coming and going meanwhile, no access | `tests/app.sh` and `phone/test.sh` | Pass, with invented ones |
 | The song's cover when the size changes, also while the cover is still loading, at each size | `tests/app.sh`, `GALLERY=3` | Pass. Before 0.3.3 it was lost until the next song |
 | Lyrics while the song plays on another device: moved there halfway, started there, the next song, a pause on the Car Thing, Spotify asleep on the phone | `tests/app.sh` and `phone/test.sh`, with a player that behaves as Spotify is reported to | Pass, not yet seen with the real Spotify |
+| From the player to its artist, to one of several, to the playlist or list it plays from, and to songs like it; a song there plays when pressed; Back leads to the player again | `tests/app.sh`, against a stand-in for Spotify | Pass. How good the real "Songs like" lists are only Spotify can show |
 | An update whose app does not start | the same | It is tried twice, and then the version before starts again, with the phone connected |
 | Power lost while an update installs, at four moments, and at two right after | the emulated machine is stopped dead and started again | During it: the old version starts, and a second try works. After it: the new one starts |
 | No Spotify IDs in the repository, its history or the ZIP | `tools/check_ids.py` | None found |

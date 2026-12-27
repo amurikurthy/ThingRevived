@@ -3995,7 +3995,7 @@ checksum = "f18aa187839b2bdb1ad2fa35ead8c4c2976b64e4363c386d45ac0f7ee85c9233"
 
 [[package]]
 name = "thingrevived"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "async-io",
  "drm",

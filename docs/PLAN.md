@@ -22,7 +22,7 @@ address, so the app can't be used as an internet connection.
 | Asked | What the app does |
 |---|---|
 | `now`, `devices`, `queue`, `play`, `pause`, `resume`, `next`, `previous`, `seek`, `shuffle`, `repeat`, `volume`, `transfer`, `save`, `saved` | Spotify's player and likes. Pause, resume, next, previous and seek go straight to the Spotify app on the phone when it plays there, which is quicker than going through the internet |
-| `library.*`, `artist.albums`, `open`, `songs`, `search` | Spotify's library and search |
+| `library.*`, `artist.albums`, `artist.songs`, `song.like`, `open`, `songs`, `search` | Spotify's library and search |
 | `cover`, `cover.now`, `cover.search` | A picture from Spotify's picture addresses only, cut to the size it is drawn at; the picture the phone's player shows; or a search at MusicBrainz |
 | `lyrics.search`, `lyrics.get` | LRCLIB |
 | `weather`, `town` | Open-Meteo, for a town that was typed in on the Car Thing. The phone's location is never used |
