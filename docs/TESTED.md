@@ -101,6 +101,7 @@ with each version, which `docs/USB.md` describes.
 | 0.3.2 onto 0.3.1, pressed in Settings | the same | 8.4 MB come over, it starts at Extra large with the pairing, the phone and Spotify kept |
 | 0.3.3 onto 0.3.2, pressed in Settings | the same | Installed and started, Extra large, pairing and Spotify kept |
 | 0.3.6 onto 0.3.5, pressed in Settings | the same | Installed and started, pairing and Spotify kept |
+| The 0.3.6 ZIP, flashed fresh and over a 0.3.5 in use | `tests/terbium/check.sh`, then the same machines | Fresh it starts and pairs. Over 0.3.5 the pairing, the phone and Spotify are kept |
 | The notifications page: every one from every app and none that only says something is running, opening one, going on with the knob, others coming and going meanwhile, no access | `tests/app.sh` and `phone/test.sh` | Pass, with invented ones |
 | The song's cover when the size changes, also while the cover is still loading, at each size | `tests/app.sh`, `GALLERY=3` | Pass. Before 0.3.3 it was lost until the next song |
 | Lyrics while the song plays on another device: moved there halfway, started there, the next song, a pause on the Car Thing, Spotify asleep on the phone | `tests/app.sh` and `phone/test.sh`, with a player that behaves as Spotify is reported to | Pass, not yet seen with the real Spotify |
