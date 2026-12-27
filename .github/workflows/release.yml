@@ -49,7 +49,7 @@ jobs:
         run: |
           umask 077; K=$RUNNER_TEMP/keys; mkdir -p "$K"; trap 'rm -rf "$K"' EXIT
           [ -n "$UPDATE_KEY" ] && [ -n "$APK_KEY" ] || { echo "::error::The secrets UPDATE_KEY and APK_KEY aren't both set, in Settings, Environments, release"; exit 1; }
-          { echo "-----BEGIN PRIVATE KEY-----"; printf %s "$UPDATE_KEY" | tr -d '[:space:]' | fold -w 64; echo; echo "-----END PRIVATE KEY-----"; } > "$K/update.pem"
+          { echo "-----BEGIN PRIVATE KEY-----"; printf '%s\n' "$UPDATE_KEY" | grep -v -e ----- | tr -d '[:space:]'; echo; echo "-----END PRIVATE KEY-----"; } > "$K/update.pem"
           printf %s "$APK_KEY" | tr -d '[:space:]' | base64 -d > "$K/key.pk8"; cp phone/release.crt "$K/cert.pem"
           unset APK_KEY
           umask 022; sudo env PATH="$PATH" BUILD="$RUNNER_TEMP/build" APP=got/thingrevived UPDATE_KEY="$K/update.pem" KEY="$K" bash os/scripts/70-release.sh got/system.zip files
