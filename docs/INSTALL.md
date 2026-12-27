@@ -1,53 +1,52 @@
-# Install ThingRevived 0.3
+# Install ThingRevived
 
-You need two files: the newest app for the phone (`ThingRevived-<version>.apk`, on the
-[releases page](https://github.com/amurikurthy/ThingRevived/releases)) and a ZIP for the Car Thing
-from 0.3.0 on (`ThingRevived-<version>-terbium.zip`, not unpacked). The app may be the newer of the two. This is the last time that the Car Thing has
-to be flashed. After this, new versions go to it from the phone app, which finds them by itself. The ZIP isn't on that page,
-because it holds two files that aren't ours to publish. The README says how to build it.
+You need a Spotify Car Thing, an Android phone (13 or later), and a computer with Chrome or Edge for the first
+time. After that, new versions come through the phone.
 
-## The Car Thing
+Get both files from the newest of [the releases](https://github.com/amurikurthy/ThingRevived/releases):
 
-1. On a computer, open [terbium.app](https://terbium.app) in Chrome or Edge.
-2. Unplug the Car Thing. Hold preset buttons 1 and 4 and plug it into the computer, in a port on the
-   computer itself. The screen stays dark. From version 0.2, **Settings, Flashing mode** does the same.
-3. Connect it in Terbium, choose the ZIP as your own file, and start. Leave the cable alone until it says
-   it is done.
-4. Unplug it, then give it power without holding anything.
+- `ThingRevived-<version>-terbium.zip` for the Car Thing. Leave it packed.
+- `ThingRevived-<version>.apk` for the phone.
 
-From an earlier version, the pairing, your settings and the USB login stay. The first start takes a little
-longer, because it makes room for updates. For a first flash, read [Flashing](../README.md#flashing) before
-you begin, because it replaces what is on the device.
+**Already on 0.3.0 or later?** Skip the first part. Open the new APK on the phone and press **Update the Car Thing**.
 
-## The phone
+## 1. The Car Thing
 
-1. Get the APK onto the phone and open it. It installs over the version before and keeps what was set.
-2. New to it: open ThingRevived, press **Connect the Car Thing**, allow what it asks, and pick the Car Thing.
-3. Under **Permissions**, press **Fix** beside whatever isn't on. **Notification access** brings the player,
-   and **Start by itself** makes it connect with nothing to press.
-4. Android may call notification access a restricted setting. Close that, press **Open App info**, tap the
-   three dots at the top, choose **Allow restricted settings**, go back, and press Fix again.
+The first flash replaces everything on it. [Flashing](../README.md#flashing) says how to make a backup first and
+how to go back to Spotify's own software.
 
-Linking Spotify is only for its library: playlists, albums and search. The player works without.
+1. On the computer, open [terbium.app](https://terbium.app) in Chrome or Edge.
+2. Unplug the Car Thing. Hold preset buttons 1 and 4 and plug it into the computer, in a port on the computer itself.
+   The screen stays dark, and that is right.
+3. Connect it in Terbium, choose the ZIP as your own file, and start. Leave the cable alone until it says it is done.
+4. Unplug it, then give it power without holding anything. The first start takes a little longer.
 
-## Worth trying first
+From ThingRevived 0.1 or 0.2 it goes the same way, and the pairing and settings stay.
 
-- Close the app on the phone and restart the Car Thing. It should connect, and show the last song with its
-  lyrics, with nothing to press.
-- Swipe the shelves on Home sideways, and go back and forth between a song and Home.
-- Type something in Search, with a finger and with the knob.
-- **Settings, Size**: it starts with Extra large. Pick what reads best from where you sit.
+## 2. The phone
+
+1. Get the APK onto the phone and open it. Android asks to allow installs from the app you opened it with, and Play
+   Protect may warn that it doesn't know the developer.
+2. Open ThingRevived, press **Connect the Car Thing**, allow what it asks, and pick the Car Thing. If both show a
+   number, check that it is the same.
+3. Under **Permissions**, press **Fix** beside whatever isn't on. **Notification access** brings the player, and
+   **Start by itself** makes it connect with nothing to press.
+4. Android may call notification access a restricted setting. Close that, press **Open App info**, tap the three dots
+   at the top, choose **Allow restricted settings**, go back, and press Fix again.
+
+Play something on the phone. The song, its cover and its lyrics show on the Car Thing.
+
+## 3. Your Spotify library, if you want it
+
+The player works without this. It adds your playlists, albums, search, artist pages and "play on". Spotify wants
+everyone to use an app ID of their own for it, which takes a few minutes once and needs Premium:
+[Linking Spotify](../README.md#linking-spotify-if-you-want-its-library).
 
 ## If something is off
 
-- **It doesn't connect by itself.** Check **Start by itself** in the app. If the phone's maker puts apps to
-  sleep, set ThingRevived to Unrestricted under App info, Battery. An app that was ended with **Force stop**
-  has to be opened once.
-- **It doesn't connect at all.** In the app, press **Look for it now**, then **Set it up again**. If that
-  doesn't help, choose **Phone, Forget** on the Car Thing, and remove ThingRevived from the phone's
-  Bluetooth list too.
-- **No song shows, or no lyrics while another device plays.** Check Notification access. **Look at the report**
-  at the end of the phone app says what the players on the phone did lately. It holds no song names, sign-ins
-  or notification texts, and goes nowhere unless you share it.
-- **No pop-ups.** Check that the phone isn't on Do Not Disturb.
-- **Going back.** Flash the ZIP of the earlier version the same way. Its settings start over.
+- **The screen stays dark after flashing:** hold buttons 1 and 4, plug it in again, and flash once more.
+- **It doesn't connect by itself:** set ThingRevived to **Unrestricted** under App info, Battery, on the phone.
+- **Everything is too large or too small:** Settings, Size on the Car Thing. It starts with Extra large.
+- **Anything else:** [open an issue](https://github.com/amurikurthy/ThingRevived/issues). In the phone app, **Look at
+  the report** at the end shows what the app did, without sign-ins, song names or notification text. You choose
+  whether to add it.

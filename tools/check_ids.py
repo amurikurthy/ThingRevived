@@ -4,8 +4,6 @@
   check_ids.py                every file git tracks or has staged
   check_ids.py --history      every version of every file ever committed
   check_ids.py --zip FILE     a flashable ZIP: no Client ID may be in it
-  check_ids.py --release FILE a ZIP about to be published: also refuses files that are not
-                              ours to publish
 
 Prints where the problem is, never the value. Exit status 1 stops the commit, push or build.
 """
@@ -16,7 +14,6 @@ RULES = [
     ("a Spotify app ID or secret (32 hex characters)", re.compile(rb"(?<![0-9A-Za-z])[0-9a-fA-F]{32}(?![0-9A-Za-z])")),
     ("a Spotify token", re.compile(rb"(?<![\w-])(?:AQ|BQ)[A-Za-z0-9_-]{80,}")),
 ]
-PROPRIETARY = {"superbird-boot.bin": "Amlogic's first-stage loader and a signature bundle from Spotify's firmware"}
 
 
 def scan(name, data):
@@ -50,7 +47,7 @@ def history():
     return bad
 
 
-def archive(path, release):
+def archive(path):
     bad = []
     with zipfile.ZipFile(path) as z:
         for n in z.namelist():
@@ -59,15 +56,13 @@ def archive(path, release):
                 while block := f.read(8 << 20):
                     if re.search(rb"client_id=[0-9a-fA-F]{32}", tail + block): bad.append(f"{n}: holds a filled-in Client ID"); break
                     tail = block[-64:]
-            if release and n in PROPRIETARY: bad.append(f"{n}: holds {PROPRIETARY[n]}; it is not ours to publish")
-        if release and any(n.endswith("thingrevived.img") for n in z.namelist()): bad.append("thingrevived.img: holds Broadcom's radio firmware (BCM20703A2.hcd); it is not ours to publish")
     if "PERSONAL" in str(path).upper(): bad.append("the file name says it is a personal build")
     return bad
 
 
 if __name__ == "__main__":
     a = sys.argv[1:]
-    bad = archive(a[1], a[0] == "--release") if a and a[0] in ("--zip", "--release") else history() if a == ["--history"] else tracked()
+    bad = archive(a[1]) if a and a[0] == "--zip" else history() if a == ["--history"] else tracked()
     for b in bad: print("STOP", b, file=sys.stderr)
     if not bad: print("no Spotify IDs or tokens found")
     sys.exit(bool(bad))

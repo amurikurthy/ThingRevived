@@ -4,8 +4,11 @@ A fast music screen for the Spotify Car Thing (superbird), with a small Android 
 what your phone plays, lyrics, weather, calls and the notifications you choose, and your Spotify library
 if you link it. The two talk over Bluetooth and find each other by themselves.
 
-**State: 0.3, early.** Version 0.2 runs on a real Car Thing. What is new in 0.3 has been tested in
-emulators. See [What is tested](#what-is-tested) before you flash.
+**State: 0.3.6.** It runs on a real Car Thing with an Android phone, so far on one of each. See
+[What is tested](#what-is-tested) before you flash.
+
+**To install it**, get both files from [the releases](https://github.com/amurikurthy/ThingRevived/releases) and
+follow [docs/INSTALL.md](docs/INSTALL.md).
 
 | Home | Player | Lyrics |
 |---|---|---|
@@ -52,7 +55,8 @@ volume for whatever your phone is playing.
 The short version of all this is in [docs/INSTALL.md](docs/INSTALL.md).
 
 You need the two files of the same version: `ThingRevived-….apk` for the phone (Android 13 or later) and
-the ZIP for the Car Thing. [Build both](#building) yourself, or use the pair you were given.
+the ZIP for the Car Thing, from [the releases](https://github.com/amurikurthy/ThingRevived/releases). Or
+[build both](#building) yourself.
 
 1. **Install the app.** Open the APK on the phone. Android asks to allow installs from the app you opened
    it with, and Play Protect may warn that it doesn't know the developer.
@@ -292,18 +296,19 @@ See [docs/TESTED.md](docs/TESTED.md).
   artist.
 - **No typing by voice.** Spotify's rules for developers do not allow controlling it by voice, and that
   covers a spoken search.
-- **Play, skip and volume go out as a Bluetooth remote** when Spotify is not linked. They reached a
-  pretend phone; no real phone has been tried.
+- **Play, skip and volume go out as a Bluetooth remote** when Spotify is not linked.
 
 ## Keeping IDs out
 
 `tools/check_ids.py` stops a commit, a push, the build and CI if a Spotify ID or token is in any
-tracked file. Turn the hooks on once per clone with `git config core.hooksPath .githooks`. Its
-`--release` mode refuses this project's own flashable ZIP, because that holds
-two files that are not ours to publish: Amlogic's first-stage boot loader with a signature bundle
-from Spotify's firmware, and Broadcom's Bluetooth firmware. The build fetches both on your computer.
+tracked file. Turn the hooks on once per clone with `git config core.hooksPath .githooks`. `--zip FILE` looks
+through a ZIP or an APK before it is published.
 
 ## Licence
 
-GPL-3.0. Built on work by others; see [NOTICE.md](NOTICE.md). Not made, approved or supported by
+GPL-3.0 for this project's own work, built on work by others; see [NOTICE.md](NOTICE.md). The flashable ZIP also
+holds firmware that belongs to Amlogic, Spotify and Broadcom, and this licence doesn't cover it. It isn't in this
+repository; the build fetches it.
+
+Not made, approved or supported by
 Spotify.
