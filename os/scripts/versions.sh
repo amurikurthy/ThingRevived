@@ -8,6 +8,9 @@ FIPTOOLS_URL=https://github.com/ThingLabsOSS/superbird-fip-tools
 FIPTOOLS_REV=b1992a16cc9aa393920b701d1d39c3fedfb68d8d
 META_URL=https://github.com/JoeyEamigh/yocto-superbird
 META_REV=6c72b0afe0c461f5e14b6256d949737f32d74055
+# the system that 70-release.sh puts a new app into: the last one that was built whole and tried
+SYSTEM_URL=https://github.com/amurikurthy/ThingRevived/releases/download/v0.3.6/ThingRevived-0.3.6-terbium.zip
+SYSTEM_SHA256=36fc903a05d8287dd49fcf6c889cadb27b744c853c8c4f2f47d1d5e33cc71849
 BUILD=${BUILD:-/var/tmp/thingrevived}
 TOP=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 CROSS_COMPILE=aarch64-linux-gnu-

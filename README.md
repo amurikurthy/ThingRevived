@@ -203,6 +203,18 @@ CAR=out/update phone/build.sh                                                   
 `BASES` are the lists that this step wrote for earlier versions. Files they all have are left out, which
 keeps an update small. Raise the version in `app/Cargo.toml` and `phone/AndroidManifest.xml` first.
 
+### Releases
+
+GitHub makes both files itself. Raise the version in `app/Cargo.toml`, `app/Cargo.lock` and
+`phone/AndroidManifest.xml` (and its `versionCode`), write what is new in [docs/CHANGES.md](docs/CHANGES.md), and push.
+Then **Actions, release, Run workflow** builds and signs them, flashes the ZIP onto a pretend Car Thing, starts it, and
+leaves a draft on the releases page to look over and publish.
+
+It puts the new app into the system of the last ZIP that was built whole and tried, which `os/scripts/versions.sh`
+names, so Linux, Ubuntu and the firmware stay as they were ([70-release.sh](os/scripts/70-release.sh)). A change to those
+needs `build.sh` first. The two signing keys are secrets of the environment **release**, for `main` alone:
+`UPDATE_KEY` and `APK_KEY`. A fork needs keys of its own, and its own `os/update-key.pub` and `phone/release.crt`.
+
 ## Testing
 
 ```

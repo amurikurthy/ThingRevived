@@ -1,0 +1,92 @@
+# Makes the ZIP and the APK of the version that main is at. Started by hand: Actions, release, Run workflow.
+# It ends in a draft release that nobody else sees. Its owner looks it over and publishes it.
+name: release
+on:
+  workflow_dispatch:
+    inputs:
+      make:
+        description: What to make
+        type: choice
+        options: [draft release, only the files to try]
+        default: draft release
+permissions:
+  contents: read
+concurrency: release
+jobs:
+  app:
+    # only from main, and only the owner and people with write access can start it
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Is this a new version?
+        if: inputs.make == 'draft release'
+        run: |
+          V=$(sed -n 's/^version = "\(.*\)"/\1/p' app/Cargo.toml | head -n 1)
+          if git ls-remote --exit-code --tags origin "refs/tags/v$V" > /dev/null; then echo "::error::$V is released already. Raise the version in app/Cargo.toml and phone/AndroidManifest.xml first"; exit 1; fi
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libinput-dev libudev-dev libgbm-dev libxkbcommon-dev libfontconfig1-dev libdrm-dev libegl-dev
+      - run: cd app && cargo test --locked && cargo build --locked --release --target aarch64-unknown-linux-gnu
+      - uses: actions/upload-artifact@v4
+        with: { name: app, path: app/target/aarch64-unknown-linux-gnu/release/thingrevived }
+  files:
+    needs: app
+    runs-on: ubuntu-24.04
+    # holds the two signing keys, and lets only main have them
+    environment: release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq mtools dosfstools gdisk u-boot-tools rsync python3-pil aapt zipalign apksigner
+      - uses: actions/download-artifact@v4
+        with: { name: app, path: got }
+      - name: Get the system it goes into
+        run: . os/scripts/versions.sh && curl -fsSL --retry 3 -o got/system.zip "$SYSTEM_URL"
+      - name: Put it together and sign it
+        env:
+          UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
+          APK_KEY: ${{ secrets.APK_KEY }}
+        run: |
+          umask 077; K=$RUNNER_TEMP/keys; mkdir -p "$K"; trap 'rm -rf "$K"' EXIT
+          [ -n "$UPDATE_KEY" ] && [ -n "$APK_KEY" ] || { echo "::error::The secrets UPDATE_KEY and APK_KEY aren't both set, in Settings, Environments, release"; exit 1; }
+          { echo "-----BEGIN PRIVATE KEY-----"; printf %s "$UPDATE_KEY" | tr -d '[:space:]' | fold -w 64; echo; echo "-----END PRIVATE KEY-----"; } > "$K/update.pem"
+          printf %s "$APK_KEY" | tr -d '[:space:]' | base64 -d > "$K/key.pk8"; cp phone/release.crt "$K/cert.pem"
+          unset APK_KEY
+          umask 022; sudo env PATH="$PATH" BUILD="$RUNNER_TEMP/build" APP=got/thingrevived UPDATE_KEY="$K/update.pem" KEY="$K" bash os/scripts/70-release.sh got/system.zip files
+          sudo chown -R "$USER" files
+      - uses: actions/upload-artifact@v4
+        with: { name: files, path: files, compression-level: 0 }
+  try:
+    needs: files
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: files, path: files }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-arm mtools u-boot-tools python3-pil
+      - name: Flash it with Terbium's own code, onto a pretend Car Thing
+        run: tests/terbium/check.sh files/ThingRevived-*.zip
+      - name: Start what was flashed
+        run: |
+          printf 'until renderer: 400\nwait 20\nshot first\n' > steps.txt
+          python3 tests/emulator.py /var/tmp/thingrevived-terbium/flashed.img screen --script steps.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: first-screen, path: "screen/*.png" }
+  draft:
+    if: inputs.make == 'draft release'
+    needs: [files, try]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: files, path: files }
+      - name: Put both on a draft release
+        env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
+        run: |
+          cd files; sha256sum -c SHA256SUMS
+          V=$(ls ThingRevived-*.apk | sed 's/ThingRevived-\(.*\)\.apk/\1/')
+          if gh api "repos/$GH_REPO/releases" --jq '.[].tag_name' | grep -qx "v$V"; then echo "::error::There is a release or a draft for $V already. Delete the old draft first"; exit 1; fi
+          gh release create "v$V" --draft --target "$GITHUB_SHA" --title "ThingRevived $V" --notes-file notes.md ThingRevived-* SHA256SUMS
+          echo "The draft is on the [releases page](https://github.com/$GH_REPO/releases). Look it over, press the pencil, then **Publish release**." >> "$GITHUB_STEP_SUMMARY"
