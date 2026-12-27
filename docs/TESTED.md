@@ -8,6 +8,9 @@ lyrics while the car plays the music. That is one Car Thing and one phone, and h
 measured since 0.3.1. The 0.3.6 ZIP has been flashed in the emulator only; the 0.3.0 ZIP, built the same way, on the
 real one.
 
+The files on the releases page are built by GitHub from the same source, and are not the very files that ran there. Linux and
+Ubuntu's part come out byte for byte the same. The app is compiled anew. Each release says what it went through first.
+
 ## On a real Car Thing, version 0.2.1
 
 Measured over USB, 20 seconds a screen, by the app's own counter. The panel changes its picture 60 times a
@@ -106,6 +109,7 @@ with each version, which `docs/USB.md` describes.
 | 0.3.2 onto 0.3.1, pressed in Settings | the same | 8.4 MB come over, it starts at Extra large with the pairing, the phone and Spotify kept |
 | 0.3.3 onto 0.3.2, pressed in Settings | the same | Installed and started, Extra large, pairing and Spotify kept |
 | 0.3.6 onto 0.3.5, pressed in Settings | the same | Installed and started, pairing and Spotify kept |
+| A release that GitHub built: the ZIP, and the update from any version since 0.3.0 | `tests/release.sh`, by GitHub, before a draft appears. Terbium's own code flashes the ZIP onto a pretend device, which then starts. The Car Thing's own code puts the update onto a system with only what all versions have in common | Has to end in the same system, byte for byte, or there is no draft |
 | The 0.3.6 ZIP, flashed fresh and over a 0.3.5 in use | `tests/terbium/check.sh`, then the same machines | Fresh it starts and pairs. Over 0.3.5 the pairing, the phone and Spotify are kept |
 | The notifications page: every one from every app and none that only says something is running, opening one, going on with the knob, others coming and going meanwhile, no access | `tests/app.sh` and `phone/test.sh` | Pass, with invented ones |
 | The song's cover when the size changes, also while the cover is still loading, at each size | `tests/app.sh`, `GALLERY=3` | Pass. Before 0.3.3 it was lost until the next song |
