@@ -2,6 +2,12 @@
 
 The part for a version goes onto its release page. A version without one gets the titles of its pull requests there.
 
+## 0.3.7
+
+- A pause, play, skip or jump in Spotify on the phone shows on the Car Thing at once. Before, it could take 15 seconds,
+  and up to 30 for play. The lyrics stop with a pause too, where they used to run on
+- A pause on another device shows within some 5 seconds, where Spotify is linked. Before, it took up to 15
+
 ## 0.3.6
 
 - Press the artist's name on the player for their page, with songs and albums

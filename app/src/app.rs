@@ -128,6 +128,8 @@ pub struct State {
     sp: Playback,
     sp_clock: Clock,
     hold: Option<Instant>,
+    /// when Spotify on the phone last said something new of what it plays
+    told: Option<Instant>,
     shown_song: String,
     shown_art: String,
     online: bool,
@@ -256,6 +258,11 @@ impl State {
             // our own press is newer than this answer
             self.sp.device = p.device;
             self.sp.context = p.context;
+        } else if self.behind(&p) {
+            // the phone's own player is newer than this answer too
+            self.sp.device = p.device;
+            self.later("behind", 700, |s| { let _ = s.poll.send(()); });
+            return self.show_playing();
         } else {
             let lag = (asked.elapsed().as_millis() / 2) as u32;
             let len = p.song.as_ref().map_or(0, |s| s.ms);
@@ -270,6 +277,44 @@ impl State {
         self.wake_phone();
         if let Some(d) = &self.sp.device { if !d.id.is_empty() && self.settings.last_device != d.id { self.settings.last_device = d.id.clone(); self.settings.save(); } }
         self.show_playing();
+    }
+
+    // ---- Spotify on this phone ------------------------------------------------------------
+    // Its player tells at once what is done there. Spotify's service learns of it a moment later, and is only
+    // asked now and then.
+
+    fn phones_song(&self, s: &Song) -> bool {
+        let (mine, plain) = (&self.side.song, |t: &str| crate::lyrics::plain_title(t).to_lowercase());
+        // a title may be written in another way, but then the artist and the length fit
+        !mine.title.is_empty() && (plain(&s.title) == plain(&mine.title) || (s.ms.abs_diff(mine.duration_ms) <= 1000 && s.artist.split(',').next().is_some_and(|a| !a.is_empty() && mine.artist.contains(a))))
+    }
+    /// Whether what it says is what plays: it plays here, or it is paused here and no other device plays.
+    fn phone_knows(&self, device: Option<&Player>) -> bool {
+        self.side.player.as_ref().is_some_and(|p| !p.away && p.name.starts_with("Spotify"))
+            && (self.side.clock.playing || device.is_none_or(|d| matches!(d.kind.as_str(), "" | "Smartphone" | "Tablet")))
+    }
+    /// An answer of the service that doesn't have yet what was just done on the phone.
+    fn behind(&self, p: &Playback) -> bool {
+        self.told.is_some_and(|t| t.elapsed() < Duration::from_secs(8)) && self.phone_knows(p.device.as_ref())
+            && p.song.as_ref().is_none_or(|s| !self.phones_song(s) || p.playing != self.side.clock.playing || p.progress.abs_diff(self.side.clock.now()) > 3000)
+    }
+    fn follow_phone(&mut self) {
+        // our own press comes first, and the phone may not have heard of it yet
+        if let Some(left) = self.hold.and_then(|h| h.checked_duration_since(Instant::now())) { return self.later("follow", left.as_millis() as u64 + 30, Self::follow_phone); }
+        if self.from_spotify() && self.phone_knows(self.sp.device.as_ref()) {
+            // a skip there: the next song is known already
+            if !self.sp.song.as_ref().is_some_and(|s| self.phones_song(s)) {
+                let n = self.queue.items.borrow().iter().find(|s| s.uri.starts_with("spotify:") && self.phones_song(s)).cloned();
+                if let Some(n) = n { self.preview(n); }
+            }
+            if self.sp.song.as_ref().is_some_and(|s| self.phones_song(s)) {
+                let (c, len) = (self.side.clock, self.sp_clock.length);
+                if c.playing != self.sp_clock.playing || c.now().abs_diff(self.sp_clock.now()) > 700 { self.sp_clock.set(c.now(), len, c.playing); }
+                self.sp.playing = c.playing;
+            }
+            self.show_playing();
+        }
+        let _ = self.poll.send(());
     }
 
     fn wake_phone(&mut self) {
@@ -493,7 +538,8 @@ impl State {
             }
         });
         let left = c.length.saturating_sub(ms) as u64;
-        let slow = if self.side.media && !self.side.song.title.is_empty() { 15_000 } else { 4_000 };
+        // the phone tells of what is done on it, but not of what is done on another device
+        let slow = if self.side.media && !self.side.song.title.is_empty() && self.phone_knows(self.sp.device.as_ref()) { 15_000 } else { 4_000 };
         self.pace.store(if c.playing { slow.min(left + 350) } else { slow * 2 }, Ordering::Relaxed);
     }
 
@@ -1686,6 +1732,7 @@ impl State {
                 let title = text("title");
                 let (ms, len) = (v["at"].as_u64().unwrap_or(0) as u32, v["length"].as_u64().unwrap_or(0) as u32);
                 if title.is_empty() { self.side.player = None; self.side.clock.set(0, 0, false); self.side.song = avrcp::Song::default(); if self.linked() { let _ = self.poll.send(()); } self.show_playing(); return; }
+                let (was, away) = (self.side.clock, self.side.player.as_ref().is_some_and(|p| p.away));
                 self.side.player = Some(Playing { name: text("app"), seek: v["seek"] == true, away: v["away"] == true });
                 (self.side.shuffle, self.side.liked, self.side.queue) = (v["shuffle"].as_bool(), v["liked"].as_bool(), v["queue"] == true);
                 self.side.repeat = v["repeat"].as_str().map(|r| match r { "track" => 2, "context" => 3, _ => 1 });
@@ -1693,6 +1740,7 @@ impl State {
                 let other = s.title != self.side.song.title || s.artist != self.side.song.artist || s.duration_ms != self.side.song.duration_ms;
                 if other { self.on_player(avrcp::Event::Song(s)); }
                 self.on_player(avrcp::Event::Position(ms, len, v["on"] == true));
+                if self.linked() && (other || was.playing != self.side.clock.playing || ms.abs_diff(was.now()) > 1500 || away != (v["away"] == true)) { self.told = Some(Instant::now()); self.follow_phone(); }
                 // the player has got its cover, or a better one
                 let cover = v["cover"].as_i64().unwrap_or(0);
                 if std::mem::replace(&mut self.side.cover, cover) != cover && !other { self.cover_again(); }
@@ -2113,7 +2161,7 @@ pub fn start(w: &MainWindow, bluetooth: bool) {
     app.set_lyrics_note("Lyrics appear when your phone is playing".into());
     let state = State {
         window: w.as_weak(), spotify, settings, bt, pool: workers(3, "work"), orders: workers(1, "orders"), poll, pace, polling,
-        side: BtSide::default(), sp: Playback::default(), sp_clock: Clock::default(), hold: None, shown_song: String::new(), shown_art: String::new(), online: false,
+        side: BtSide::default(), sp: Playback::default(), sp_clock: Clock::default(), hold: None, told: None, shown_song: String::new(), shown_art: String::new(), online: false,
         cache: load("library.json"), heard: load("heard.json"), tabs: Default::default(), grid: Grid::new(&art, vec![]), liked: Songs::new(&art, true, vec![], ""), liked_next: None, liked_loaded: false,
         songs: Songs::new(&art, false, vec![], ""), queue: Songs::new(&art, true, vec![], ""), open: None, trail: vec![], generation: 0, results: vec![], places: vec![], entry: false, devices: vec![], waiting: None,
         lyrics: None, lyrics_key: String::new(), lyrics_busy: false, lyrics_none: false, lyrics_tries: 0, lyrics_turn: Default::default(), lyrics_work: workers(2, "lyrics"), call: None, note: None, before: vec![], like: vec![], own: None, names: HashMap::new(), silent: None, waiting_notes: vec![], note_icons: HashMap::new(), note_keys: vec![], notes_known: false, keys: Keys::default(), caps: vec![], typed: false, cursor: 0, way: vec![], gliding: false, words: None, guesses: vec![], last_word: None, touched_shelf: None, widths: vec![], in_view: HashMap::new(), found: load("found.json"), repairs: false, show_perf: false, update: Default::default(), confirm: None, held: None, top_down: None, touched: Instant::now(), sleep: None, log_perf: std::env::var_os("THINGREVIVED_LOG_FRAMES").is_some(), shelves: vec![], top_shelf: 0, screen: device::Screen::default(), weather: Weather::default(), pressed: false, again: HashMap::new(), timers: HashMap::new(), art,

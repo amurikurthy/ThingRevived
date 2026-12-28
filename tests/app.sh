@@ -1,7 +1,7 @@
 #!/bin/sh
 # Runs the whole app against stand-in services, through the phone app's own code and a link as slow as
 # Bluetooth, and saves its screens. No account, no network.   tests/app.sh
-# QUICK=1 only does what a finger does on Home, and the four sizes.
+# PHONE=1 only does what is done in Spotify on the phone, and QUICK=1 what a finger does on Home, and the four sizes.
 # GALLERY=3 looks at every screen with long and odd contents instead, at the sizes named (0 to 3), and says what
 # overlaps or is cut off. PORT and SHOTS let several run beside each other.
 # BENCH=1 tests/app.sh counts the work of every screen instead. SIZE=0 to 3 picks the size.

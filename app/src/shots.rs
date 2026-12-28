@@ -148,6 +148,48 @@ fn press(r: &Rig) { r.input(Input::Press(true)); r.input(Input::Press(false)); }
 /// The stand-in services: how fast they are, and what they get wrong.
 fn mock(what: &str) { let a: ureq::Agent = ureq::Agent::config_builder().build().into(); let _ = a.get(format!("{}/{what}", std::env::var("THINGREVIVED_MOCK").unwrap())).call(); }
 
+/// What is done in Spotify itself, on this phone and on a speaker.
+fn on_the_phone(r: &mut Rig) {
+    use serde_json::json;
+    // done in Spotify on the phone: its player tells at once, and Spotify's service learns of it later
+    let here = |title: &str, by: &str, on: bool, at: u32, length: u32, away: bool| { phone(json!({"news": "playing", "app": "Spotify", "title": title, "artist": by, "album": "", "length": length, "on": on, "away": away, "seek": true, "at": at, "cover": 0})); };
+    let secs = |a: &App| { let e = a.get_elapsed().to_string(); let (m, s) = e.split_once(':').unwrap(); m.parse::<u32>().unwrap() * 60 + s.parse::<u32>().unwrap() };
+    mock("done?device=phone&track=0&ms=41000&playing=1"); here("Paper Lanterns", "Ada Fenn", true, 41_000, 214_000, false);
+    r.run(1500);
+    r.check("a song on the phone plays", |a| a.get_title() == "Paper Lanterns" && a.get_playing());
+    r.run(9000); // long enough for the last question to Spotify to be old
+    for (what, on, late) in [("pause", false, 2.5), ("play", true, 2.5), ("pause", false, 0.2)] {
+        mock(&format!("done?playing={}&late={late}", on as u8)); here("Paper Lanterns", "Ada Fenn", on, 52_000, 214_000, false);
+        let t = Instant::now(); while r.a().get_playing() != on && t.elapsed() < Duration::from_secs(20) { r.run(20); }
+        let took = t.elapsed().as_millis();
+        r.check(&format!("{what} on the phone shows at once ({took} ms)"), |a| a.get_playing() == on && took < 500);
+        let mut stays = true; for _ in 0..60 { r.run(60); stays &= r.a().get_playing() == on; }
+        r.check("and stays, though Spotify's service still says otherwise for a while", |_| stays);
+    }
+    mock("done?ms=120000&late=1.5"); here("Paper Lanterns", "Ada Fenn", false, 120_000, 214_000, false); r.run(300);
+    r.check("moved along on the phone", |a| secs(a) == 120); r.run(2500);
+    r.check("it stays there", |a| secs(a) == 120 && !a.get_playing());
+    mock("done?playing=1"); here("Paper Lanterns", "Ada Fenn", true, 120_000, 214_000, false); r.run(6000);
+    // t1 is by Rook & Wren
+    mock("done?track=1&ms=0&playing=1&late=2"); here("Harbour Lights", "Rook & Wren", true, 0, 157_919, false);
+    let t = Instant::now(); while r.a().get_title() != "Harbour Lights" && t.elapsed() < Duration::from_secs(20) { r.run(20); }
+    let took = t.elapsed().as_millis();
+    r.check(&format!("the next song on the phone ({took} ms)"), |a| took < 3500 && a.get_title() == "Harbour Lights" && a.get_playing());
+    r.run(3000);
+    r.check("stays too", |a| a.get_title() == "Harbour Lights" && a.get_playing() && secs(a) < 9);
+    // it moves to a speaker: the phone says paused first, and then where it is
+    mock("done?device=speaker"); here("Harbour Lights", "Rook & Wren", false, 6_000, 157_919, false); r.run(200);
+    here("Harbour Lights", "Rook & Wren", true, 6_200, 157_919, true); r.run(1500);
+    r.check("a song that moves to a speaker goes on", |a| a.get_playing() && a.get_device_name() == "Kitchen speaker");
+    r.run(3000);
+    mock("done?playing=0");
+    let t = Instant::now(); while r.a().get_playing() && t.elapsed() < Duration::from_secs(20) { r.run(20); }
+    let took = t.elapsed().as_millis();
+    r.check(&format!("a pause on the speaker, which the phone says nothing of ({took} ms)"), |a| took < 5500 && !a.get_playing());
+    mock("done?track=0&ms=41000&playing=1");
+    r.run(5000);
+}
+
 pub fn run() {
     let (tx, rx) = channel();
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
@@ -193,6 +235,7 @@ pub fn run() {
     r.check("every cover on screen arrives over a thin link that drops", first);
     link(0, 0.0);
     if let Ok(which) = std::env::var("GALLERY") { return gallery(&mut r, &which); }
+    if std::env::var_os("PHONE").is_some() { r.a().set_player_open(true); on_the_phone(&mut r); println!("{} failed", r.failed); std::process::exit(i32::from(r.failed > 0)); }
     let row = |a: &App, k: &str| (0..a.get_settings().row_count()).find(|i| a.get_settings().row_data(*i).is_some_and(|r| r.key == k)).unwrap() as i32;
     let value = |a: &App, k: &str| a.get_settings().row_data(row(a, k) as usize).unwrap().value.to_string();
     // QUICK=1 goes straight to what a finger does on Home
@@ -720,6 +763,7 @@ pub fn run() {
         r.check("the phone is asked to wake Spotify", |_| phone(json!({"set": {}})).contains(r#""news":"silent""#));
         r.run(16_000);
         r.check("and the lyrics page says why there are none", |a| a.get_lyrics_note().starts_with("No lyrics, because Spotify"));
+        on_the_phone(&mut r);
         let away = |title: &str, on: bool, at: u32| phone(json!({"news": "playing", "app": "Spotify", "title": title, "artist": "Ada Fenn", "album": "Field Days", "length": 214_000, "on": on, "away": true, "seek": true, "at": at, "cover": 0}));
         away("Paper Lanterns", true, 41_000);
         r.touch("lyrics");

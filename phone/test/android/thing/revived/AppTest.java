@@ -321,6 +321,43 @@ public class AppTest {
         assertTrue(r, r.contains("com.spotify.music song 1") && r.contains("seems elsewhere") && r.contains("Notification access on"));
         for (String no : new String[] { "Night Bus", "Glasshouse", "Slow Tide", "Rook" }) assertFalse(r, r.contains(no));
     }
+    /** What someone does in Spotify on this phone, with Spotify linked. It has to reach the Car Thing each time, and as it is. */
+    @Test public void onThePhone() throws Exception {
+        app("com.spotify.music", "Spotify");
+        connect();
+        hub().keep("client_id", "ab".repeat(16)); hub().keep("refresh", "x");
+        Notes n = Robolectric.buildService(Notes.class).create().get(); Notes.now = n;
+        android.media.session.MediaController m = new android.media.session.MediaController(hub(), new android.media.session.MediaSession(hub(), "x").getSessionToken());
+        org.robolectric.shadows.ShadowMediaController f = Shadows.shadowOf(m);
+        f.setPackageName("com.spotify.music");
+        f.setPlaybackInfo(org.robolectric.shadows.PlaybackInfoBuilder.newBuilder().setVolumeType(1).setVolumeControl(2).setMaxVolume(10).setCurrentVolume(5).setAudioAttributes(new android.media.AudioAttributes.Builder().build()).build());
+        java.util.function.Consumer<String> song = t -> f.setMetadata(new android.media.MediaMetadata.Builder().putString("android.media.metadata.TITLE", t).putString("android.media.metadata.ARTIST", "Rook").putLong("android.media.metadata.DURATION", 187000L).build());
+        java.util.function.BiConsumer<Integer, Integer> state = (s, at) -> f.setPlaybackState(new android.media.session.PlaybackState.Builder().setState(s, at, s == 3 ? 1f : 0f, android.os.SystemClock.elapsedRealtime()).build());
+        Runnable changed = () -> f.executeOnPlaybackStateChanged(m.getPlaybackState());
+        song.accept("Glasshouse"); state.accept(3, 10000);
+        Shadows.shadowOf(hub().getSystemService(android.media.session.MediaSessionManager.class)).addController(m);
+        String t = after(n::onListenerConnected);
+        assertTrue(t, t.contains("\"on\":true") && t.contains("\"away\":false"));
+        // a pause after it has played for a while: where it stopped fits the clock, and it is still a pause
+        ShadowLooperOf.idle(29800); state.accept(2, 40000); t = after(changed);
+        assertTrue(t, t.contains("\"on\":false") && t.contains("\"at\":40000") && t.contains("\"away\":false"));
+        ShadowLooperOf.idle(20000); state.accept(3, 40000); t = after(changed);
+        assertTrue(t, t.contains("\"on\":true") && t.contains("\"away\":false") && t.contains("\"at\":400"));
+        // moved along, while it plays and while it is paused
+        ShadowLooperOf.idle(5000); state.accept(3, 90000); t = after(changed);
+        assertTrue(t, t.contains("\"on\":true") && t.contains("\"at\":900"));
+        ShadowLooperOf.idle(5000); state.accept(2, 95000); t = after(changed);
+        assertTrue(t, t.contains("\"on\":false") && t.contains("\"at\":95000"));
+        ShadowLooperOf.idle(5000); state.accept(2, 20000); t = after(changed);
+        assertTrue(t, t.contains("\"on\":false") && t.contains("\"at\":20000"));
+        // the next song
+        state.accept(3, 20000); after(changed); ShadowLooperOf.idle(5000);
+        song.accept("Harbour Lights"); state.accept(3, 0); t = after(() -> f.executeOnMetadataChanged(m.getMetadata()));
+        assertTrue(t, t.contains("Harbour Lights") && t.contains("\"on\":true") && t.contains("\"away\":false"));
+        // the end of a playlist: Spotify goes back to its first song, and stays there
+        ShadowLooperOf.idle(60000); song.accept("Glasshouse"); state.accept(2, 0); t = after(() -> f.executeOnMetadataChanged(m.getMetadata()));
+        assertTrue(t, t.contains("Glasshouse") && t.contains("\"on\":false") && t.contains("\"at\":0") && t.contains("\"away\":false"));
+    }
     @Test public void pictures() throws Exception {
         Bitmap b = Bitmap.createBitmap(1200, 900, Bitmap.Config.ARGB_8888); b.eraseColor(0xFFCC3322);
         ByteArrayOutputStream o = new ByteArrayOutputStream(); b.compress(Bitmap.CompressFormat.PNG, 100, o);

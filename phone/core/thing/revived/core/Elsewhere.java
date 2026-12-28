@@ -13,7 +13,7 @@ public final class Elsewhere {
     /** The next song takes a moment to come up. */
     public static final long OVER = 5_000;
     private String song;
-    private boolean on, here, moved;
+    private boolean on, here, moved, played;
     private long at, since, length, said = -1, saidAt, stopped = -MOVE - 1;
     /** Since when the player itself says that it plays elsewhere, or -1. */
     private long honest = -1;
@@ -28,10 +28,12 @@ public final class Elsewhere {
         long old = at(time), set = stamp > 0 && stamp <= time ? stamp : time;
         boolean ran = on(time), wasHere = here;
         length = whole;
-        // songs that change, or a place that moves on with the clock, while it says that it is paused here:
-        // then it plays, and not here
+        // songs that change, or a place that moves on with the clock, from one time that it says it is paused here
+        // to the next: then it plays, and not here. Right after it played here it is just a pause, or the end
+        // of a playlist
         if (plays) moved = false;
-        else if (guess && !away && !first && (other || (ms - said > 1500 && Math.abs((ms - said) - (set - saidAt)) < 3000))) moved = true;
+        else if (guess && !away && !first && !played && (other || (ms - said > 1500 && Math.abs((ms - said) - (set - saidAt)) < 3000))) moved = true;
+        played = plays;
         here = !away && !moved;
         // one that has said so for a while means it when it says that it is paused
         boolean trust = honest >= 0 && time - honest > MOVE;

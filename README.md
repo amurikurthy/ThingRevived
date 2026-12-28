@@ -238,8 +238,8 @@ If you want back exactly what is on your Car Thing today, make a copy of it **be
 - **Work fully with an iPhone.** It can pair as a simple remote: the song, play, pause and skip.
 - **List the songs of playlists that Spotify makes**, such as Discover Weekly. Spotify hides them from apps. Playing and
   shuffling them works. Its own song radio and an artist's top songs are closed too.
-- **Follow every jump on another device.** When a song plays somewhere else, a pause or a jump made there can go unnoticed
-  until the next song.
+- **Follow lyrics exactly on another device.** When a song plays somewhere else, the player sees a pause or a jump made
+  there after a few seconds, but the lyrics may run on until the next song.
 - **Be controlled by voice.** Spotify's rules for apps don't allow it.
 
 ## Help and more

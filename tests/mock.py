@@ -107,6 +107,12 @@ class H(BaseHTTPRequestHandler):
         if p == "/slow": LINK.update(rate=int(q["rate"]), loss=float(q["loss"])); random.seed(4); return self.send({})
         if p == "/words": WORDS.update(wait=float(q["wait"]), fail=int(q["fail"])); return self.send({})
         if p == "/log": return self.send(LOG)
+        if p == "/done":  # something done in Spotify itself, on the device that plays. The service knows of it `late` seconds after
+            def do():
+                if "device" in q: S["device"] = q["device"]
+                if "track" in q: S["track"] = int(q["track"])
+                jump(int(q["ms"]) if "ms" in q else progress(), q["playing"] == "1" if "playing" in q else None)
+            threading.Timer(float(q.get("late", 0)), do).start(); return self.send({})
         if p.startswith("/acc/"): return self.accounts(p[4:], q, raw)
         if p.startswith("/api/"):
             if self.headers.get("Authorization") != "Bearer test-access": return self.send({"error": {"status": 401}}, 401)
