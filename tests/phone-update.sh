@@ -23,14 +23,14 @@ front() { adb shell dumpsys activity activities | grep -m1 -E "topResumedActivit
 fail() { echo "FAILED: $1"; front; adb shell dumpsys jobscheduler thing.revived | grep -E "JOB #|Pending|Unsatisfied|run_job" | head; adb logcat -d | grep -E " ThingRevived|PackageInstaller|E AndroidRuntime" | grep -v Timing | cut -c1-250 | tail -30; exit 1; }
 becomes() { for _ in $(seq "${2:-45}"); do [ "$(here)" = "$1" ] && return; sleep 1; done; fail "still at $(here), not $1"; }
 stays() { sleep "${2:-12}"; [ "$(here)" = "$1" ] || fail "went to $(here), but had to stay at $1"; }
-notified() { adb shell dumpsys notification --noredact | grep -q "$1 is ready"; }
+notified() { adb shell dumpsys notification --noredact | grep "$1 is ready" > /dev/null; }
 job() { adb shell cmd jobscheduler run -f thing.revived "$1"; }
 open() { adb shell am start -W -n thing.revived/.MainActivity > /dev/null; sleep 3; }
 home() { adb shell input keyevent HOME; sleep 2; }
 # every text on the screen with its middle: x y text
 texts() {
     # it gives up while something still moves
-    for _ in 1 2 3 4 5; do adb shell "rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml" 2>&1 | grep -q "dumped to" && break; sleep 1; done
+    for _ in 1 2 3 4 5; do adb shell "rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml" 2>&1 | grep "dumped to" > /dev/null && break; sleep 1; done
     adb shell cat /sdcard/ui.xml | python3 -c '
 import re, sys, xml.etree.ElementTree as E
 for n in E.fromstring(sys.stdin.read()).iter("node"):
@@ -60,7 +60,7 @@ for _ in 1 2 3 4 5 6; do
     echo "   Android shows: $(texts | cut -d' ' -f3- | paste -sd'|')"
     if tap "Allow from this source"; then
         sleep 3 # it goes back to its question by itself
-        ! texts | grep -q "Allow from this source" || { adb shell input keyevent BACK; sleep 3; }
+        ! texts | grep "Allow from this source" > /dev/null || { adb shell input keyevent BACK; sleep 3; }
     else tap Settings || tap Update || tap "Update anyway" || sleep 3
     fi
 done
@@ -70,10 +70,10 @@ sleep 35 # Android lets an app do this without asking once in 30 seconds
 echo "== By itself: not while the app is open, then without a tap"
 offer 0.90.2; open; job 1; stays 0.90.1; [ "$(got 0.90.2)" = 1 ] || fail "fetched $(got 0.90.2) times"
 home; adb logcat -c; job 2; becomes 0.90.2
-front | grep -qi packageinstaller && fail "Android asked"
+front | grep -i packageinstaller > /dev/null && fail "Android asked"
 [ "$(got 0.90.2)" = 1 ] || fail "fetched it again"
 sleep 3; adb shell pidof thing.revived > /dev/null || fail "it didn't start again"
-adb shell dumpsys jobscheduler thing.revived | grep -q "thing.revived/.Updater" || fail "it will not look again"
+adb shell dumpsys jobscheduler thing.revived | grep "thing.revived/.Updater" > /dev/null || fail "it will not look again"
 notified 0.90.2 && fail "it left a notification"
 sleep 32
 
@@ -83,7 +83,7 @@ offer 0.90.3; job 1; stays 0.90.2 5; job 1; stays 0.90.2 3; [ "$(got 0.90.3)" = 
 echo "== Android wants a tap, as it does for a second try within 30 seconds: a notification, and nothing opens"
 offer 0.90.4; job 1
 for _ in $(seq 20); do notified 0.90.4 && break; sleep 0.5; done; notified 0.90.4 || fail "no notification"
-front | grep -qi packageinstaller && fail "Android's question came up by itself"
+front | grep -i packageinstaller > /dev/null && fail "Android's question came up by itself"
 stays 0.90.2 3; adb shell cmd statusbar expand-notifications; sleep 2
 tap "ThingRevived 0.90.4 is ready" || { texts; fail "it isn't among the notifications"; }
 tap Update || { texts; fail "it doesn't lead to Android's question"; }
@@ -94,7 +94,7 @@ echo "== The button in the app"
 adb shell am force-stop thing.revived
 offer 0.90.5; open; tap "Update this app" || { home; sleep 5; open; tap "Update this app"; } || { texts; fail "no button"; }
 becomes 0.90.5 30
-front | grep -qi packageinstaller && fail "Android asked"
+front | grep -i packageinstaller > /dev/null && fail "Android asked"
 sleep 32
 
 echo "== And the next one by itself again"
