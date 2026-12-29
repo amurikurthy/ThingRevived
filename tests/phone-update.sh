@@ -14,13 +14,13 @@ build() { # version, key, commit or nothing for the files as they are
     sed -i "s|\"https://api.github.com\"|\"http://10.0.2.2:$P\"|; s|\"https://github.com/amurikurthy/ThingRevived/releases/download/\"|\"http://10.0.2.2:$P/\"|" "$d/phone/core/thing/revived/core/Release.java"
     sed -i "s|usesCleartextTraffic=\"false\"|usesCleartextTraffic=\"true\"|; s|versionCode=\"[0-9]*\" android:versionName=\"[^\"]*\"|versionCode=\"9000${1##*.}\" android:versionName=\"$1\"|" "$d/phone/AndroidManifest.xml"
     sed -i "s|^version = \".*\"|version = \"$1\"|" "$d/app/Cargo.toml"
-    KEY=$T/key-$2 "$d/phone/build.sh" > "$T/build.log" 2>&1 || { cat "$T/build.log"; exit 1; }
+    KEY=$T/key-$2 "$d/phone/build.sh" > "$T/$1.log" 2>&1 || { cat "$T/$1.log"; exit 1; }
     mv "$BUILD/phone/ThingRevived-$1.apk" "$W/$1.apk"
 }
 offer() { echo "{\"tag_name\":\"v$1\",\"assets\":[{\"name\":\"$1.apk\",\"size\":$(stat -c %s "$W/$1.apk"),\"digest\":\"sha256:$(sha256sum "$W/$1.apk" | cut -d' ' -f1)\",\"browser_download_url\":\"http://10.0.2.2:$P/$1.apk\"}]}" > "$LATEST"; echo "== $1 is out"; }
 here() { adb shell dumpsys package thing.revived | sed -n 's/.*versionName=//p' | head -1 | tr -d '\r'; }
 front() { adb shell dumpsys activity activities | grep -m1 -E "topResumedActivity|mResumedActivity" || true; }
-fail() { echo "FAILED: $1"; front; adb shell dumpsys jobscheduler thing.revived | grep -E "JOB #|Pending|Unsatisfied|run_job" | head; adb logcat -d | grep -E "ThingRevived|PackageInstaller|thing.revived" | tail -40; exit 1; }
+fail() { echo "FAILED: $1"; front; adb shell dumpsys jobscheduler thing.revived | grep -E "JOB #|Pending|Unsatisfied|run_job" | head; adb logcat -d | grep -E " ThingRevived|PackageInstaller|AndroidRuntime" | cut -c1-250 | tail -30; exit 1; }
 becomes() { for _ in $(seq "${2:-45}"); do [ "$(here)" = "$1" ] && return; sleep 1; done; fail "still at $(here), not $1"; }
 stays() { sleep "${2:-12}"; [ "$(here)" = "$1" ] || fail "went to $(here), but had to stay at $1"; }
 job() { adb shell cmd jobscheduler run -f thing.revived "$1"; }
@@ -35,11 +35,12 @@ for n in E.fromstring(sys.stdin.read()).iter("node"):
     b = list(map(int, re.findall(r"\d+", n.get("bounds"))))
     if n.get("text"): print((b[0] + b[2]) // 2, (b[1] + b[3]) // 2, n.get("text"))'
 }
-tap() { local at; at=$(texts | awk -v t="$1" '{x = $1; y = $2; sub(/^[0-9]+ [0-9]+ /, "")} $0 == t {print x, y; exit}'); [ -n "$at" ] || return 1; echo "   tap: $1"; adb shell input tap $at; sleep 3; }
+tap() { local at; at=$(texts | awk -v t="$1" '{x = $1; y = $2; sub(/^[0-9]+ [0-9]+ /, "")} tolower($0) == tolower(t) {print x, y; exit}'); [ -n "$at" ] || return 1; echo "   tap: $1"; adb shell input tap $at; sleep 3; }
 
 build 0.90.0 ours v0.3.6 # as it is on phones now
-for v in 0.90.1 0.90.2 0.90.4 0.90.5; do build $v ours; done
-build 0.90.3 other
+all=(); for v in 0.90.1 0.90.2 0.90.4 0.90.5; do build $v ours & all+=($!); done
+build 0.90.3 other & all+=($!)
+for b in "${all[@]}"; do wait "$b"; done
 python3 -m http.server --directory "$W" "$P" > "$T/web.log" 2>&1 & WEB=$!
 trap 'kill $WEB; rm -rf "$T"' EXIT
 got() { grep -c "GET /$1.apk" "$T/web.log" || true; }
@@ -55,7 +56,10 @@ sleep 5
 for _ in 1 2 3 4 5 6; do
     [ "$(here)" = 0.90.1 ] && break
     echo "   Android shows: $(texts | cut -d' ' -f3- | paste -sd'|')"
-    if tap "Allow from this source"; then adb shell input keyevent BACK; sleep 3; else tap Settings || tap Update || tap "Update anyway" || sleep 3; fi
+    if tap "Allow from this source"; then
+        for _ in 1 2 3; do adb shell input keyevent BACK; sleep 2; texts | grep -q "Allow from this source" || break; done
+    else tap Settings || tap Update || tap "Update anyway" || sleep 3
+    fi
 done
 becomes 0.90.1
 sleep 35 # Android lets an app do this without asking once in 30 seconds
