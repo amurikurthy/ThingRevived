@@ -212,8 +212,9 @@ Nothing is flashed again.
 haven't allowed that before, and then whether to update.
 
 Android has the last word. If it wants a tap for a version, a silent notification leads to its question. It takes only
-versions signed with this project's key. Where Google's rule for unregistered developers is in force, it also turns updates
-down unless you [allowed such apps](#4-install-the-app-on-your-phone) and left that on. You can always open the new `.apk` from
+versions signed with this project's key. Where Google's rule for unregistered developers is in force, it
+[turns updates down too](https://developer.android.com/developer-verification/guides/faq), unless you
+[allowed such apps](#4-install-the-app-on-your-phone) and left that on. You can always open the new `.apk` from
 [the releases](https://github.com/amurikurthy/ThingRevived/releases/latest) by hand.
 
 The Car Thing's update goes over Bluetooth while the music plays. The Car Thing takes only updates that carry this project's signature, puts them

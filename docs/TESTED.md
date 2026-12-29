@@ -100,7 +100,8 @@ with each version, which `docs/USB.md` describes.
 | What the knob is on ends up all in view: Home, Library, liked songs, a playlist, an album, Search, Settings, notifications, the queue, at each size, with slow and fast turns, after a finger, while a list glides, and when a shelf is filled anew | the same | Passes |
 | Swipe typing | 51 words, each swiped ten times by a made-up sloppy finger | 84% right at once, 99% among the four words offered |
 | Without linking Spotify: song, cover, lyrics, queue, shuffle, repeat and like through the phone's own player | the same | Pass |
-| The Android app: screens, sign-in, notifications, calls, players, waking Spotify, updates | `phone/test.sh`: the app's own classes on Android 16's code, with Robolectric standing in for the hardware | 16 of 16 pass |
+| The Android app: screens, sign-in, notifications, calls, players, waking Spotify, updates, and when the app may update itself | `phone/test.sh`: the app's own classes on Android 16's code, with Robolectric standing in for the hardware | 18 of 18 pass |
+| The phone app updates itself: from 0.3.6 with its old button, then without a tap, not while it is open, with a version that has another signature, and when Android wants a tap | `tests/phone-update.sh`, by GitHub, on Android 13 and 16 in an emulator, with made-up versions | Pass. The one with another signature is refused and not tried again |
 | The 0.3 app on the 0.2.1 system, started the way `docs/USB.md` says | in the emulator, over its network cable | Starts, draws, and goes through every screen |
 | Flashing the ZIP with Terbium's own code | `tests/terbium/check.sh`, onto a pretend device, empty and with 0.2.1 in use, which then starts in the emulator | Every step runs, it starts, and what was set up in 0.2.1 is kept |
 | Setting it up: pairing, the phone app, home, library | two emulated machines joined by an emulated radio, `tests/phone/run.sh` | Pass, and both find each other again after a restart |
@@ -125,6 +126,8 @@ with each version, which `docs/USB.md` describes.
 - **Smoothness.** The emulator draws on the processor, so its numbers say nothing about the Car Thing.
 - **Other phones**: one has been used so far. Phone makers differ, most of all in how their battery saving treats an
   app that has to wake up when the Car Thing calls.
+- **How a phone's maker and Google Play Protect treat an app that updates itself.** The emulators showed neither, nor
+  Google's rule for unregistered developers.
 - **The speed of the link**, and so how long an update takes.
 - **The live Spotify, lyrics and weather services**, which the tests here replace with stand-ins.
 - **The Broadcom radio start-up, light sensor and Flashing mode**, which the emulator has no parts for.

@@ -124,7 +124,9 @@ final class Update {
             if (how == PackageInstaller.STATUS_PENDING_USER_ACTION) {
                 Intent ask = i.getParcelableExtra(Intent.EXTRA_INTENT, Intent.class);
                 if (ask == null) return;
-                if (!alone && h.screen != null) { c.startActivity(ask.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return; }
+                // a page of Settings that an earlier question led to may still lie on top of it
+                ask.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                if (!alone && h.screen != null) { c.startActivity(ask); return; }
                 last(h, version, "Android wants a tap");
                 h.keep(LEFT, version);
                 m.createNotificationChannel(new NotificationChannel("update", "Updates", NotificationManager.IMPORTANCE_LOW));
