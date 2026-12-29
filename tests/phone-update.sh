@@ -23,6 +23,7 @@ front() { adb shell dumpsys activity activities | grep -m1 -E "topResumedActivit
 fail() { echo "FAILED: $1"; front; adb shell dumpsys jobscheduler thing.revived | grep -E "JOB #|Pending|Unsatisfied|run_job" | head; adb logcat -d | grep -E " ThingRevived|PackageInstaller|E AndroidRuntime" | grep -v Timing | cut -c1-250 | tail -30; exit 1; }
 becomes() { for _ in $(seq "${2:-45}"); do [ "$(here)" = "$1" ] && return; sleep 1; done; fail "still at $(here), not $1"; }
 stays() { sleep "${2:-12}"; [ "$(here)" = "$1" ] || fail "went to $(here), but had to stay at $1"; }
+notified() { adb shell dumpsys notification --noredact | grep -q "$1 is ready"; }
 job() { adb shell cmd jobscheduler run -f thing.revived "$1"; }
 open() { adb shell am start -W -n thing.revived/.MainActivity > /dev/null; sleep 3; }
 home() { adb shell input keyevent HOME; sleep 2; }
@@ -39,7 +40,7 @@ for n in E.fromstring(sys.stdin.read()).iter("node"):
 tap() { local at; at=$(texts | awk -v t="$1" '{x = $1; y = $2; sub(/^[0-9]+ [0-9]+ /, "")} tolower($0) == tolower(t) {print x, y; exit}'); [ -n "$at" ] || return 1; echo "   tap: $1"; adb shell input tap $at; sleep 3; }
 
 build 0.90.0 ours v0.3.6 # as it is on phones now
-all=(); for v in 0.90.1 0.90.2 0.90.4 0.90.5; do build $v ours & all+=($!); done
+all=(); for v in 0.90.1 0.90.2 0.90.4 0.90.5 0.90.6; do build $v ours & all+=($!); done
 build 0.90.3 other & all+=($!)
 for b in "${all[@]}"; do wait "$b"; done
 python3 -m http.server --directory "$W" "$P" > "$T/web.log" 2>&1 & WEB=$!
@@ -73,14 +74,20 @@ front | grep -qi packageinstaller && fail "Android asked"
 [ "$(got 0.90.2)" = 1 ] || fail "fetched it again"
 sleep 3; adb shell pidof thing.revived > /dev/null || fail "it didn't start again"
 adb shell dumpsys jobscheduler thing.revived | grep -q "thing.revived/.Updater" || fail "it will not look again"
-adb shell dumpsys notification --noredact | grep -q "0.90.2 is ready" && fail "it left a notification"
+notified 0.90.2 && fail "it left a notification"
 sleep 32
 
 echo "== Signed with another key: Android refuses it, and it isn't tried again"
-offer 0.90.3; job 1; stays 0.90.2; job 1; stays 0.90.2 8; [ "$(got 0.90.3)" = 1 ] || fail "fetched $(got 0.90.3) times"
+offer 0.90.3; job 1; stays 0.90.2 5; job 1; stays 0.90.2 3; [ "$(got 0.90.3)" = 1 ] || fail "fetched $(got 0.90.3) times"
 
-echo "== The next good one goes in all the same"
-offer 0.90.4; job 1; becomes 0.90.4
+echo "== Android wants a tap, as it does for a second try within 30 seconds: a notification, and nothing opens"
+offer 0.90.4; job 1
+for _ in $(seq 20); do notified 0.90.4 && break; sleep 0.5; done; notified 0.90.4 || fail "no notification"
+front | grep -qi packageinstaller && fail "Android's question came up by itself"
+stays 0.90.2 3; adb shell cmd statusbar expand-notifications; sleep 2
+tap "ThingRevived 0.90.4 is ready" || { texts; fail "it isn't among the notifications"; }
+tap Update || { texts; fail "it doesn't lead to Android's question"; }
+becomes 0.90.4; home; notified 0.90.4 && fail "the notification stayed"
 sleep 32
 
 echo "== The button in the app"
@@ -88,4 +95,8 @@ adb shell am force-stop thing.revived
 offer 0.90.5; open; tap "Update this app" || { home; sleep 5; open; tap "Update this app"; } || { texts; fail "no button"; }
 becomes 0.90.5 30
 front | grep -qi packageinstaller && fail "Android asked"
+sleep 32
+
+echo "== And the next one by itself again"
+home; offer 0.90.6; job 1; becomes 0.90.6
 echo "All passed on Android $(adb shell getprop ro.build.version.release)"
