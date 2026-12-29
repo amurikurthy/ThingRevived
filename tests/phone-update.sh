@@ -20,7 +20,7 @@ build() { # version, key, commit or nothing for the files as they are
 offer() { echo "{\"tag_name\":\"v$1\",\"assets\":[{\"name\":\"$1.apk\",\"size\":$(stat -c %s "$W/$1.apk"),\"digest\":\"sha256:$(sha256sum "$W/$1.apk" | cut -d' ' -f1)\",\"browser_download_url\":\"http://10.0.2.2:$P/$1.apk\"}]}" > "$LATEST"; echo "== $1 is out"; }
 here() { adb shell dumpsys package thing.revived | sed -n 's/.*versionName=//p' | head -1 | tr -d '\r'; }
 front() { adb shell dumpsys activity activities | grep -m1 -E "topResumedActivity|mResumedActivity" || true; }
-fail() { echo "FAILED: $1"; front; adb shell dumpsys jobscheduler thing.revived | grep -E "JOB #|Pending|Unsatisfied|run_job" | head; adb logcat -d | grep -E " ThingRevived|PackageInstaller|E AndroidRuntime" | cut -c1-250 | tail -30; exit 1; }
+fail() { echo "FAILED: $1"; front; adb shell dumpsys jobscheduler thing.revived | grep -E "JOB #|Pending|Unsatisfied|run_job" | head; adb logcat -d | grep -E " ThingRevived|PackageInstaller|E AndroidRuntime" | grep -v Timing | cut -c1-250 | tail -30; exit 1; }
 becomes() { for _ in $(seq "${2:-45}"); do [ "$(here)" = "$1" ] && return; sleep 1; done; fail "still at $(here), not $1"; }
 stays() { sleep "${2:-12}"; [ "$(here)" = "$1" ] || fail "went to $(here), but had to stay at $1"; }
 job() { adb shell cmd jobscheduler run -f thing.revived "$1"; }
@@ -58,7 +58,8 @@ for _ in 1 2 3 4 5 6; do
     [ "$(here)" = 0.90.1 ] && break
     echo "   Android shows: $(texts | cut -d' ' -f3- | paste -sd'|')"
     if tap "Allow from this source"; then
-        for _ in 1 2 3; do adb shell input keyevent BACK; sleep 4; texts | grep -q "Allow from this source" || break; done
+        sleep 3 # it goes back to its question by itself
+        ! texts | grep -q "Allow from this source" || { adb shell input keyevent BACK; sleep 3; }
     else tap Settings || tap Update || tap "Update anyway" || sleep 3
     fi
 done
