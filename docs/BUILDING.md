@@ -89,7 +89,7 @@ tests/phone/run.sh …                             # the same image, paired with
 | `app/src/{art,lyrics,weather}.rs` | Covers, LRCLIB lyrics, Open-Meteo |
 | `app/src/update.rs`, `tools/update.py` | Taking an update in, and making one |
 | `phone/core` | The half of the link that asks Spotify and the others. Plain Java, so tests run it without a phone |
-| `phone/app` | The Android app around it: connection, permissions, player, calls and notifications |
+| `phone/app` | The Android app around it: connection, permissions, player, calls, notifications, and updates of the app itself |
 | `os/kernel` | Linux 7.0.2 patches, device tree and options |
 | `os/rootfs` | Files laid over a cut-down Ubuntu 24.04 |
 | `os/scripts` | The build, one step per file |

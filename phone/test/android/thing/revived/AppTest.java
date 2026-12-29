@@ -125,6 +125,101 @@ public class AppTest {
         // a file from anywhere but the project's own releases is not taken
         assertFalse("http://x/a.apk".startsWith("https://github.com/amurikurthy/ThingRevived/releases/download/"));
     }
+    /** A version waits while the app or the Car Thing is in use, then goes in without a tap, and is left alone once Android has said no. */
+    @Test public void updatesAlone() throws Exception {
+        byte[] apk = new byte[300_000]; new java.util.Random(1).nextBytes(apk);
+        String sum = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(apk));
+        com.sun.net.httpserver.HttpServer s = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        String at = "http://127.0.0.1:" + s.getAddress().getPort();
+        String[] says = { "0.9.0", sum }; int[] fetched = { 0 };
+        s.createContext("/", x -> {
+            boolean file = x.getRequestURI().getPath().endsWith(".apk"); if (file) fetched[0]++;
+            byte[] b = file ? apk : ("{\"tag_name\":\"v" + says[0] + "\",\"assets\":[{\"name\":\"a.apk\",\"size\":" + apk.length + ",\"digest\":\"sha256:" + says[1] + "\",\"browser_download_url\":\"" + at + "/a.apk\"}]}").getBytes();
+            x.sendResponseHeaders(200, b.length); x.getResponseBody().write(b); x.close(); });
+        s.start();
+        thing.revived.core.Phone p = (thing.revived.core.Phone) java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[] { thing.revived.core.Phone.class }, (o, m, a) -> at);
+        Hub h = hub();
+        android.app.job.JobScheduler jobs = h.getSystemService(android.app.job.JobScheduler.class);
+        assertTrue(jobs.getPendingJob(Updater.LOOK).isPeriodic() && jobs.getPendingJob(Updater.LOOK).isPersisted());
+        android.content.pm.PackageInstaller in = h.getPackageManager().getPackageInstaller();
+        Update.found = thing.revived.core.Release.newer(p, "0.3.0");
+
+        // the app is open: fetched, but not put in
+        h.screen = () -> { }; assertTrue(Update.step(h, false)); assertEquals("1 0", fetched[0] + " " + in.getMySessions().size());
+        // the connection looks for the Car Thing, or has it
+        h.screen = null; h.looking = true; assertTrue(Update.step(h, false));
+        connect(); h.playing();
+        app("org.music", "Other Music");
+        Notes n = Robolectric.buildService(Notes.class).create().get(); Notes.now = n;
+        Shadows.shadowOf(h.getSystemService(PowerManager.class)).setIsInteractive(false);
+        assertTrue(Update.step(h, false));
+        // music plays on and on
+        android.media.session.MediaController m = new android.media.session.MediaController(h, new android.media.session.MediaSession(h, "x").getSessionToken());
+        org.robolectric.shadows.ShadowMediaController f = Shadows.shadowOf(m); f.setPackageName("org.music");
+        f.setMetadata(new android.media.MediaMetadata.Builder().putString("android.media.metadata.TITLE", "Glasshouse").putLong("android.media.metadata.DURATION", 7200_000).build());
+        f.setPlaybackState(new android.media.session.PlaybackState.Builder().setState(3, 0, 1f).build());
+        Shadows.shadowOf(h.getSystemService(android.media.session.MediaSessionManager.class)).addController(m);
+        after(n::onListenerConnected);
+        ShadowLooperOf.idle(20 * 60_000); assertTrue(Update.step(h, false));
+        // a short stop is no quiet, a long one is
+        f.setPlaybackState(new android.media.session.PlaybackState.Builder().setState(2, 62000, 0f).build());
+        after(() -> f.executeOnPlaybackStateChanged(m.getPlaybackState()));
+        ShadowLooperOf.idle(9 * 60_000); assertTrue(Update.step(h, false));
+        Shadows.shadowOf(h.getSystemService(PowerManager.class)).setIsInteractive(true);
+        ShadowLooperOf.idle(2 * 60_000); assertTrue("someone has the phone in hand", Update.step(h, false));
+        Shadows.shadowOf(h.getSystemService(PowerManager.class)).setIsInteractive(false);
+        h.getSystemService(android.media.AudioManager.class).setMode(android.media.AudioManager.MODE_IN_CALL); assertTrue(Update.step(h, false));
+        h.getSystemService(android.media.AudioManager.class).setMode(android.media.AudioManager.MODE_NORMAL);
+        assertEquals(0, in.getMySessions().size());
+        assertFalse(Update.step(h, false));
+        assertEquals("fetched once in all this, and in", "1 1", fetched[0] + " " + in.getMySessions().size());
+
+        // with the Car Thing away there is nothing to wait for. An earlier try makes room
+        h.link = null; h.looking = false;
+        assertFalse(Update.step(h, false)); assertEquals(1, in.getMySessions().size());
+
+        // Android wants a tap: one silent note that leads to its question, and no more tries by itself
+        in.getMySessions().forEach(x -> in.abandonSession(x.getSessionId()));
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        Intent ask = new Intent("ask").setPackage("android");
+        new Update.Done().onReceive(h, new Intent().putExtra("version", "0.9.0").putExtra("alone", true).putExtra("android.content.pm.extra.STATUS", -1).putExtra(Intent.EXTRA_INTENT, ask));
+        NotificationManager notes = h.getSystemService(NotificationManager.class);
+        Notification note = Shadows.shadowOf(notes).getNotification(3);
+        assertEquals("ask", Shadows.shadowOf(note.contentIntent).getSavedIntent().getAction());
+        assertEquals(NotificationManager.IMPORTANCE_LOW, notes.getNotificationChannel("update").getImportance());
+        assertNull("nothing opens by itself", opened());
+        assertFalse(Update.step(h, false)); assertEquals(0, in.getMySessions().size());
+        // the button is still there for it, and asks at once
+        Activity a = Robolectric.buildActivity(MainActivity.class).setup().get();
+        shoot(a, "new-version");
+        assertNotNull("it stays until something is done", Shadows.shadowOf(notes).getNotification(3));
+        java.util.ArrayList<View> v = new java.util.ArrayList<>();
+        a.getWindow().getDecorView().findViewsWithText(v, "Update this app", View.FIND_VIEWS_WITH_TEXT);
+        v.stream().filter(x -> x instanceof Button).findFirst().get().performClick();
+        for (int i = 0; i < 40 && in.getMySessions().isEmpty(); i++) Thread.sleep(50);
+        assertEquals(1, in.getMySessions().size()); assertNull(Shadows.shadowOf(notes).getNotification(3));
+        new Update.Done().onReceive(h, new Intent().putExtra("version", "0.9.0").putExtra("alone", false).putExtra("android.content.pm.extra.STATUS", -1).putExtra(Intent.EXTRA_INTENT, ask));
+        assertEquals("ask", opened().getAction());
+        h.screen = null;
+
+        // the next version is tried again, but not one that Android turns down for good. No room now is not for good
+        says[0] = "0.9.1"; Update.found = thing.revived.core.Release.newer(p, "0.3.0");
+        assertFalse(Update.step(h, false)); assertEquals(1, in.getMySessions().size());
+        new Update.Done().onReceive(h, new Intent().putExtra("version", "0.9.1").putExtra("alone", true).putExtra("android.content.pm.extra.STATUS", 6)); assertTrue(Update.alone(h, Update.found));
+        new Update.Done().onReceive(h, new Intent().putExtra("version", "0.9.1").putExtra("alone", true).putExtra("android.content.pm.extra.STATUS", 5)); assertFalse(Update.alone(h, Update.found));
+        assertTrue(h.report().contains("last: 0.9.1 Android said 5"));
+
+        // a file that isn't the one that was published is not even offered to Android
+        says[0] = "0.9.2"; says[1] = "00".repeat(32); Update.found = thing.revived.core.Release.newer(p, "0.3.0");
+        in.getMySessions().forEach(x -> in.abandonSession(x.getSessionId()));
+        assertThrows(IOException.class, () -> Update.step(h, false)); assertEquals(0, in.getMySessions().size());
+        assertEquals(0, h.getCacheDir().listFiles((d, x) -> x.startsWith("update-")).length);
+
+        // switched off, it neither looks nor puts anything in
+        h.set(Update.ALONE, false); Updater.plan(h);
+        assertNull(jobs.getPendingJob(Updater.LOOK)); assertFalse(Update.step(h, true));
+        Update.found = null; s.stop(0);
+    }
     @Test public void restricted() throws Exception {
         MainActivity a = Robolectric.buildActivity(MainActivity.class).setup().get();
         java.util.ArrayList<View> fix = new java.util.ArrayList<>();

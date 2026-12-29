@@ -15,7 +15,8 @@
   <uses-permission android:name="android.permission.REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE"/>  <!-- wake up when the Car Thing does -->
   <uses-permission android:name="android.permission.REQUEST_COMPANION_START_FOREGROUND_SERVICES_FROM_BACKGROUND"/>
   <uses-permission android:name="android.permission.REQUEST_COMPANION_RUN_IN_BACKGROUND"/>
-  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>  <!-- update itself; Android asks each time -->
+  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>  <!-- update itself -->
+  <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION"/>  <!-- without a tap each time -->
   <!-- Notification access, for the player, pop-ups and calls, is not a permission but a switch in Settings. -->
 
   <uses-feature android:name="android.hardware.bluetooth" android:required="true"/>
@@ -36,6 +37,7 @@
     </activity>
     <activity android:name=".AppsActivity" android:exported="false"/>
     <receiver android:name=".Update$Done" android:exported="false"/>
+    <service android:name=".Updater" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"/>
 
     <service android:name=".LinkService" android:exported="false" android:foregroundServiceType="connectedDevice"/>
     <service android:name=".Notes" android:label="ThingRevived" android:exported="true" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">

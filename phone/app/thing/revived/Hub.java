@@ -25,6 +25,8 @@ import android.net.Uri;
 import android.os.BatteryManager;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
+import android.os.SystemClock;
 import android.provider.Telephony;
 import android.util.Log;
 import android.view.KeyEvent;
@@ -55,6 +57,10 @@ public final class Hub extends Application implements Phone {
     volatile boolean online;
     /** Whether the Car Thing and this app speak the same way. */
     volatile boolean matches = true;
+    /** Whether the connection's service runs: connected, or looking for the Car Thing. */
+    volatile boolean looking;
+    /** When music last played or something else went on that a break in the connection would disturb. */
+    private volatile long inUse;
     private int battery = -1;
     /** The Car Thing's system in this app, and where it starts in the app's file. */
     private JSONObject car;
@@ -77,11 +83,28 @@ public final class Hub extends Application implements Phone {
         });
         Intent now = registerReceiver(new BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) { battery(i); } }, new IntentFilter(Intent.ACTION_BATTERY_CHANGED), RECEIVER_NOT_EXPORTED);
         if (now != null) battery(now);
+        Updater.plan(this);
     }
-    private void online(boolean on) { if (on != online) { online = on; tellStatus(); } }
+    private void online(boolean on) { if (on != online) { online = on; tellStatus(); if (on && screen != null) Update.look(this); } }
     private void battery(Intent i) {
         int b = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) * 100 / Math.max(1, i.getIntExtra(BatteryManager.EXTRA_SCALE, 100));
         if (b != battery) { battery = b; tellStatus(); }
+    }
+
+    // ---- when nobody would notice a restart of this app ------------------------------------
+
+    private static final long STILL = 10 * 60_000;
+    @Override public void playing() { inUse = SystemClock.elapsedRealtime(); }
+    /**
+     * An update ends this app, and with it the connection, for some seconds. That may happen while the Car Thing is away.
+     * With one that is always on, it may once nothing has played for ten minutes and the phone's screen is off.
+     */
+    boolean quiet() {
+        if (screen != null || getSystemService(AudioManager.class).getMode() != AudioManager.MODE_NORMAL) return false;
+        if (link == null) return !looking;
+        Notes n = Notes.now;
+        // without notification access there is no telling whether music plays
+        return n != null && !n.anythingRuns() && SystemClock.elapsedRealtime() - inUse > STILL && !getSystemService(PowerManager.class).isInteractive();
     }
 
     // ---- the Car Thing --------------------------------------------------------------------
@@ -174,6 +197,7 @@ public final class Hub extends Application implements Phone {
     }
     /** The file lies in the app as it is, so a piece from its middle is read straight from there. */
     @Override public byte[] carPart(long at, int size) throws IOException {
+        playing(); // the Car Thing takes its update
         try (AssetFileDescriptor f = getAssets().openFd("car.update"); FileInputStream in = f.createInputStream()) {
             in.skipNBytes(at);
             byte[] b = in.readNBytes(size);
@@ -224,7 +248,8 @@ public final class Hub extends Application implements Phone {
         String spotify;
         try { spotify = getPackageManager().getPackageInfo(SPOTIFY, 0).versionName; } catch (PackageManager.NameNotFoundException e) { spotify = "not there"; }
         return "ThingRevived report\nApp " + version() + ", Car Thing " + keep("car_version") + ", Android " + android.os.Build.VERSION.RELEASE + ", " + android.os.Build.MODEL + ", Spotify " + spotify
-            + "\nNotification access " + (Notes.now != null ? "on" : "off") + ", Spotify library " + (questions.spotify.linked() ? "linked" : "not linked") + ", get Spotify ready " + (flag("wake_spotify", true) ? "on" : "off") + "\n\n" + diary.all();
+            + "\nNotification access " + (Notes.now != null ? "on" : "off") + ", Spotify library " + (questions.spotify.linked() ? "linked" : "not linked") + ", get Spotify ready " + (flag("wake_spotify", true) ? "on" : "off")
+            + "\nUpdates by itself " + (flag(Update.ALONE, true) ? "on" : "off") + (keep("update_last") == null ? "" : ", last: " + keep("update_last")) + "\n\n" + diary.all();
     }
     /** Starts Spotify's own service for media controllers, as a car or a watch does. Gives back how to let go. */
     private Runnable bindSpotify() {

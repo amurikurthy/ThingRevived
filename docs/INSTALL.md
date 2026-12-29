@@ -30,6 +30,7 @@ and then you can flash again. The projects that this one builds on describe it t
 | It connected before and doesn't any more | Open the app. It says what is missing. **Set it up again** pairs the two anew |
 | It stops connecting by itself after a while | Some phone makers put apps to sleep to save battery. Set ThingRevived to **Unrestricted** under App info, Battery. After **Force stop**, open the app once |
 | **The app and the Car Thing come from different versions** | Press **Update the Car Thing** in the app |
+| The app doesn't update itself | It waits until the Car Thing is off, or has long been quiet. **Look at the report** says how the last try went. If Android turned it down because of its **unverified developer**, allow such apps and leave that on: [step 4](../README.md#4-install-the-app-on-your-phone) |
 | Everything is too large or too small | **Settings, Size** on the Car Thing. It starts with Extra large |
 | No lyrics | The lyrics page says why. Not every song has them |
 | Playlists, search or "play on" are missing | They need [Spotify linked](../README.md#your-spotify-library) |
@@ -46,8 +47,8 @@ end of the phone app. It has no song names, sign-ins or messages in it, and you 
 | Phone calls | Answering and hanging up. It can't place calls or see your call list | You see who calls, and answer on the phone |
 | Notifications | The quiet note that Android wants while an app stays connected | It still works |
 | Start by itself (you pick the Car Thing from Android's list) | Connecting with nothing to open | Open the app to connect |
-| Installing apps (Android asks when you press **Update this app**) | Updating the app | Install the new APK by hand |
-| Given at install: internet, running while connected, starting after a restart | Spotify, covers, lyrics, weather, looking for updates, and staying connected | |
+| Installing apps (Android may ask the first time you press **Update this app**) | Updating the app. It installs nothing but itself | Install the new APK by hand |
+| Given at install: internet, running while connected, starting after a restart | Spotify, covers, lyrics, weather, looking for updates, updating itself without a tap each time, and staying connected | |
 
 It never asks for location, contacts, messages, the call list or files. What your notifications say goes to the Car Thing and
 nowhere else, and is never saved or logged. Android itself hides sign-in codes from apps like this one.

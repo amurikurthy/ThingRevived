@@ -7,6 +7,8 @@ The part for a version goes onto its release page. A version without one gets th
 - A pause, play, skip or jump in Spotify on the phone shows on the Car Thing at once. Before, it could take 15 seconds,
   and up to 30 for play. The lyrics stop with a pause too, where they used to run on
 - A pause on another device shows within some 5 seconds, where Spotify is linked. Before, it took up to 15
+- From this version on the phone app updates itself, without a tap where Android allows it, and only while the Car Thing is
+  off or has long been quiet. To get to this version from 0.3.6, press **Update this app** in the app
 
 ## 0.3.6
 

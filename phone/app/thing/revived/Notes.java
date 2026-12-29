@@ -96,6 +96,9 @@ public final class Notes extends NotificationListenerService {
     private static boolean plays(MediaController c) { PlaybackState s = c.getPlaybackState(); return s != null && (s.getState() == PlaybackState.STATE_PLAYING || s.getState() == PlaybackState.STATE_BUFFERING); }
     private static String title(MediaController c) { MediaMetadata m = c.getMetadata(); String t = m == null ? null : m.getString(MediaMetadata.METADATA_KEY_TITLE); return t == null ? "" : t; }
     boolean anythingPlays() { return players.stream().anyMatch(Notes::plays); }
+    /** The same, with songs that play on another device. */
+    boolean anythingRuns() { return players.stream().anyMatch(this::runs); }
+    private boolean ran;
     /** Whether it plays on a speaker, a computer or anything else than this phone. */
     private static boolean away(MediaController c) { MediaController.PlaybackInfo i = c.getPlaybackInfo(); return i != null && i.getPlaybackType() == MediaController.PlaybackInfo.PLAYBACK_TYPE_REMOTE; }
     private final Map<String, Elsewhere> times = new ConcurrentHashMap<>();
@@ -129,6 +132,9 @@ public final class Notes extends NotificationListenerService {
     private void tellPlayer() {
         listen();
         note();
+        boolean running = anythingRuns();
+        if (running || ran) Hub.of(this).playing();
+        ran = running;
         MediaController c = current();
         main.removeCallbacks(tell);
         try {

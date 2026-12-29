@@ -40,6 +40,9 @@ public interface Phone {
     /** Answers, declines or ends a call. */
     void call(String key, String what) throws Trouble;
 
+    /** Spotify said that music plays, here or on another device. */
+    default void playing() { }
+
     /** Whether Spotify is linked changed. */
     void linkChanged();
 

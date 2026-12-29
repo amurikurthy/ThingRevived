@@ -59,6 +59,23 @@ phone's player.
 
 ## Updates
 
+### The phone app
+
+`Updater.java` is a job that Android starts every six hours, and `Update.java` does the work: ask GitHub for the newest
+release, fetch its APK, check it against the size and SHA-256 that GitHub gives, and hand it to Android's `PackageInstaller`.
+
+- **Without a tap.** Android lets an app update itself without asking if it says so
+  (`UPDATE_PACKAGES_WITHOUT_USER_ACTION`) and the new version is made for a recent enough Android:
+  [API 34 on Android 16, 35 on Android 17](https://developer.android.com/reference/android/content/pm/PackageInstaller.SessionParams#setRequireUserAction(int)),
+  and more with each version. So `targetSdkVersion` has to keep up, or Android starts to ask again.
+- **At a quiet moment.** An update ends the app, and the link with it, until the new version has started. So it waits while
+  the app is open, a call is on, or the Car Thing is there, unless nothing has played for ten minutes and the
+  phone's screen is off. A minute after the Car Thing has gone is the usual time.
+- **Android decides.** It takes only a version signed with the same key. If it wants a tap, a silent notification leads to its
+  question, and the app leaves that version to the person. The same goes for one that Android turned down.
+
+### The Car Thing
+
 `env, boot_a, root_a, boot_b, root_b, data`: there are two copies of the system, and one runs. `data` is
 shared and never touched by an update.
 

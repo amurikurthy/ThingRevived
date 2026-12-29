@@ -39,12 +39,13 @@ public final class LinkService extends Service {
     @Override public int onStartCommand(Intent i, int flags, int id) {
         asked = System.currentTimeMillis();
         last = id;
+        Hub.of(this).looking = true;
         boolean on = Hub.of(this).link != null;
-        try { startForeground(1, card(on ? "Connected to your Car Thing" : "Looking for your Car Thing"), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE); } catch (RuntimeException e) { Log.w(TAG, "may not run: " + e.getClass().getSimpleName()); stopSelf(); return START_NOT_STICKY; }
+        try { startForeground(1, card(on ? "Connected to your Car Thing" : "Looking for your Car Thing"), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE); } catch (RuntimeException e) { Log.w(TAG, "may not run: " + e.getClass().getSimpleName()); Hub.of(this).looking = worker != null; stopSelf(); return START_NOT_STICKY; }
         if (worker == null) { worker = new Thread(this::work, "link"); worker.start(); } else if (!on) worker.interrupt();
         return START_STICKY;
     }
-    @Override public void onDestroy() { over = true; Link l = Hub.of(this).link; if (l != null) l.close(); if (worker != null) worker.interrupt(); super.onDestroy(); }
+    @Override public void onDestroy() { over = true; Hub.of(this).looking = false; Link l = Hub.of(this).link; if (l != null) l.close(); if (worker != null) worker.interrupt(); super.onDestroy(); }
 
     private Notification card(String text) {
         NotificationManager m = getSystemService(NotificationManager.class);
@@ -84,6 +85,9 @@ public final class LinkService extends Service {
         }
         int id = last;
         worker = null;
+        h.looking = false;
+        // the Car Thing has gone, so this is the moment for a new version that waited
+        Update.moment(h);
         // does nothing if it was asked for again in the meantime
         stopSelf(id);
     }
@@ -98,6 +102,7 @@ public final class LinkService extends Service {
             @Override public void news(JSONObject n) { LinkService.this.news(h, n); }
         });
         h.link = l;
+        h.playing(); // someone has just turned it on
         say("Connected to your Car Thing");
         h.diary.add("connected");
         h.changed();

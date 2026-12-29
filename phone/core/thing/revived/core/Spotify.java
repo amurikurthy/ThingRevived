@@ -191,6 +191,7 @@ public final class Spotify {
         if (v == null) { lastKind = ""; return o; }
         JSONObject d = device(v.optJSONObject("device")), context = v.optJSONObject("context");
         lastKind = d == null ? "" : d.getString("kind");
+        if (v.optBoolean("is_playing")) phone.playing();
         return o.put("song", song(v.optJSONObject("item"))).put("playing", v.optBoolean("is_playing")).put("progress", Math.max(0, v.optLong("progress_ms")))
             .put("shuffle", v.optBoolean("shuffle_state")).put("repeat", s(v, "repeat_state").isEmpty() ? "off" : s(v, "repeat_state")).put("device", d).put("context", s(context, "uri"));
     }

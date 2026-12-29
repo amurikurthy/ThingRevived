@@ -202,11 +202,21 @@ then asks you to approve it again.
 
 Nothing is flashed again.
 
-1. The app tells you when a new version is out. Press **Update this app**. Or open the new `.apk` from
-   [the releases](https://github.com/amurikurthy/ThingRevived/releases/latest) on the phone.
-2. Press **Update the Car Thing**, and keep it plugged in and near the phone.
+1. **The phone app updates itself**, from 0.3.7 on. It looks for a new version every few hours, and puts it in while the Car
+   Thing is off, or once nothing has played for ten minutes and the phone's screen is off. To have it at once, open the app
+   and press **Update this app**. The switch **Update this app by itself** turns this off.
+2. **The Car Thing** gets its part when you say so: press **Update the Car Thing** in the app, or **Install** under Settings on
+   the Car Thing. Keep it plugged in and near the phone.
 
-It goes over Bluetooth while the music plays. The Car Thing takes only updates that carry this project's signature, puts them
+**From 0.3.6 or before**, press **Update this app** yourself this once. Android asks whether ThingRevived may install apps, if you
+haven't allowed that before, and then whether to update.
+
+Android has the last word. If it wants a tap for a version, a silent notification leads to its question. It takes only
+versions signed with this project's key. Where Google's rule for unregistered developers is in force, it also turns updates
+down unless you [allowed such apps](#4-install-the-app-on-your-phone) and left that on. You can always open the new `.apk` from
+[the releases](https://github.com/amurikurthy/ThingRevived/releases/latest) by hand.
+
+The Car Thing's update goes over Bluetooth while the music plays. The Car Thing takes only updates that carry this project's signature, puts them
 into a second copy of its system, and checks every file before it restarts. If the new version doesn't start, the one before
 comes back by itself.
 

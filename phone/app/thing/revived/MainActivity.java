@@ -91,6 +91,8 @@ public final class MainActivity extends Activity {
         spotify(look.card(page, hub.questions.spotify.linked() ? "Spotify" : "Spotify library, if you want it"));
         permissions(look.card(page, "Permissions"));
         popUps(look.card(page, "On the Car Thing"));
+        LinearLayout u = look.card(page, "Updates");
+        look.toggle(u, "Update this app by itself", "New versions go in while the Car Thing is off, or has long been quiet. If Android wants a tap for one, a silent notification says so.", hub.flag(Update.ALONE, true), (v, on) -> { hub.set(Update.ALONE, on); Updater.plan(hub); draw(); });
         LinearLayout c = look.card(page, "Something not right?");
         look.text(c, "A report says what the players on this phone did lately and what the Car Thing asked for. Song names, sign-ins and notification texts are not in it. You see it first and choose where it goes.", 15, Look.DIM);
         look.button(c, "Look at the report", false, this::report);
@@ -102,7 +104,7 @@ public final class MainActivity extends Activity {
         thing.revived.core.Release r = Update.found;
         if (r != null) {
             LinearLayout c = look.card(page, "Version " + r.version + " is out");
-            look.text(c, "It brings the Car Thing’s update along. Android asks before it installs.", 15, Look.DIM);
+            look.text(c, (Update.alone(hub, r) ? "It goes in by itself once the Car Thing is off. " : "") + "It brings the Car Thing’s update along. This app closes for a moment while Android puts it in.", 15, Look.DIM);
             look.button(c, Update.busy == null ? "Update this app" : Update.busy, true, () -> Update.install(hub)).setEnabled(Update.busy == null);
         }
         if (hub.link != null && hub.carIsBehind()) {
