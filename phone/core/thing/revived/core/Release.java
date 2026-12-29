@@ -5,12 +5,12 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.math.BigInteger;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 import java.util.function.IntConsumer;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -65,7 +65,7 @@ public final class Release {
                 }
             }
             if (done != size) throw new IOException("not whole");
-            if (digest.startsWith("sha256:") && !digest.equals("sha256:" + HexFormat.of().formatHex(sum.digest()))) throw new IOException("not what was published");
+            if (digest.startsWith("sha256:") && !digest.equals("sha256:" + String.format("%064x", new BigInteger(1, sum.digest())))) throw new IOException("not what was published");
             if (!part.renameTo(to)) throw new IOException("no room");
         } catch (NoSuchAlgorithmException e) { throw new AssertionError(e); } finally { part.delete(); }
     }
